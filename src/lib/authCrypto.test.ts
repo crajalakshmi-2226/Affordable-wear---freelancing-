@@ -10,9 +10,9 @@ import {
 } from './authCrypto';
 
 test('hashPassword and verifyPassword use scrypt safely', () => {
-  const hash = hashPassword('VelvetDress2026!');
-  assert.notEqual(hash, 'VelvetDress2026!');
-  assert.equal(verifyPassword('VelvetDress2026!', hash), true);
+  const hash = hashPassword('TenkasiWear2026!');
+  assert.notEqual(hash, 'TenkasiWear2026!');
+  assert.equal(verifyPassword('TenkasiWear2026!', hash), true);
   assert.equal(verifyPassword('WrongPassword', hash), false);
 });
 

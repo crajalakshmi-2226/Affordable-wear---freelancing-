@@ -144,7 +144,6 @@ export interface AdminAnalytics {
 export type AppRoute =
   | '/'
   | '/men'
-  | '/women'
   | '/collections'
   | '/new-arrivals'
   | '/offers'

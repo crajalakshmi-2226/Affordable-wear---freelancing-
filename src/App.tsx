@@ -34,7 +34,6 @@ import type {
 
 function parseRoute(pathname: string): AppRoute {
   if (pathname === '/men') return '/men';
-  if (pathname === '/women') return '/women';
   if (pathname === '/collections') return '/collections';
   if (pathname === '/new-arrivals') return '/new-arrivals';
   if (pathname === '/offers') return '/offers';
@@ -68,9 +67,6 @@ function StorefrontApp() {
   const [selectedProduct, setSelectedProduct] = useState<ProductRecord | null>(
     null
   );
-
-  // Homepage MEN | WOMEN isolated showcase tab
-  const [homeGenderTab, setHomeGenderTab] = useState<'MEN' | 'WOMEN'>('MEN');
 
   // Search & Multi-Facet Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -112,7 +108,6 @@ function StorefrontApp() {
     if (
       route !== '/collections' &&
       route !== '/men' &&
-      route !== '/women' &&
       !route.startsWith('/collection/')
     ) {
       navigate('/collections');
@@ -135,20 +130,17 @@ function StorefrontApp() {
   // Strictly isolated gender list for active view
   const scopedGender: ProductGender | null = useMemo(() => {
     if (route === '/men') return 'MEN';
-    if (route === '/women') return 'WOMEN';
     if (activeCollectionCategory && activeCollectionCategory.gender !== 'UNISEX') {
       return activeCollectionCategory.gender;
     }
     return null;
   }, [route, activeCollectionCategory]);
 
-  // Base product set before search/facets (strictly respecting MEN/WOMEN isolation)
+  // Base product set before search/facets
   const baseCatalogProducts = useMemo(() => {
     let list = [...products];
     if (route === '/men') {
       list = list.filter((p) => p.gender === 'MEN');
-    } else if (route === '/women') {
-      list = list.filter((p) => p.gender === 'WOMEN');
     } else if (route === '/new-arrivals') {
       list = list.filter((p) => p.isNewArrival);
     } else if (route === '/offers') {
@@ -236,13 +228,9 @@ function StorefrontApp() {
     return Array.from(set);
   }, [baseCatalogProducts]);
 
-  // Strictly separated Homepage MEN | WOMEN data
+  // Homepage MEN & UNISEX collections
   const menCategories = useMemo(
     () => categories.filter((c) => c.gender === 'MEN'),
-    [categories]
-  );
-  const womenCategories = useMemo(
-    () => categories.filter((c) => c.gender === 'WOMEN'),
     [categories]
   );
   const unisexCategories = useMemo(
@@ -252,10 +240,6 @@ function StorefrontApp() {
 
   const menProducts = useMemo(
     () => products.filter((p) => p.gender === 'MEN'),
-    [products]
-  );
-  const womenProducts = useMemo(
-    () => products.filter((p) => p.gender === 'WOMEN'),
     [products]
   );
 
@@ -292,16 +276,14 @@ function StorefrontApp() {
 
   const isCatalogRoute =
     route === '/men' ||
-    route === '/women' ||
     route === '/collections' ||
     route === '/new-arrivals' ||
     route === '/offers' ||
     route.startsWith('/collection/');
 
-  const mapsUrl =
-    'https://www.google.com/maps/search/?api=1&query=Kuthukalvalasai+IT+Mukku+Tenkasi+Tamil+Nadu+India';
+  const mapsUrl = 'https://maps.app.goo.gl/tPwuecmuAxyxRmAPA';
   const whatsappUrl = `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-    'Hello Affordable Wear Tenkasi! I would like to enquire about a product.'
+    'Hello Affordable Wears Tenkasi! I would like to enquire about a product.'
   )}`;
 
   const renderCategoryPillRail = (cats: CategoryRecord[]) => (
@@ -356,7 +338,7 @@ function StorefrontApp() {
             onSelectProduct={setSelectedProduct}
           />
         ) : isCatalogRoute ? (
-          /* DEDICATED COLLECTION / MEN / WOMEN / OFFERS / NEW ARRIVALS VIEW */
+          /* DEDICATED COLLECTION / MEN / OFFERS / NEW ARRIVALS VIEW */
           <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-zinc-200">
               <div className="space-y-1.5">
@@ -368,15 +350,13 @@ function StorefrontApp() {
                 <h1 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-zinc-950">
                   {route === '/men'
                     ? "Men's Collection"
-                    : route === '/women'
-                      ? "Women's Collection"
-                      : route === '/new-arrivals'
-                        ? 'New Arrivals'
-                        : route === '/offers'
-                          ? "Today's Offers & Best Deals"
-                          : activeCollectionCategory
-                            ? `${activeCollectionCategory.gender} · ${activeCollectionCategory.name}`
-                            : 'All Collections'}
+                    : route === '/new-arrivals'
+                      ? 'New Arrivals'
+                      : route === '/offers'
+                        ? "Today's Offers & Best Deals"
+                        : activeCollectionCategory
+                          ? `${activeCollectionCategory.gender} · ${activeCollectionCategory.name}`
+                          : 'All Collections'}
                 </h1>
                 <p className="text-xs text-zinc-600">
                   Showing {filteredProducts.length} product
@@ -412,13 +392,11 @@ function StorefrontApp() {
               )}
             </div>
 
-            {/* Scoped Category Strip (Strictly isolates MEN vs WOMEN categories) */}
+            {/* Scoped Category Strip */}
             {route === '/men' && renderCategoryPillRail(menCategories)}
-            {route === '/women' && renderCategoryPillRail(womenCategories)}
             {route === '/collections' &&
               renderCategoryPillRail([
                 ...menCategories,
-                ...womenCategories,
                 ...unisexCategories,
               ])}
 
@@ -618,7 +596,7 @@ function StorefrontApp() {
                   </div>
                   <p className="text-sm sm:text-base text-zinc-300 max-w-xl leading-relaxed">
                     Architectural zip polos, moisture-wicking athletic tees,
-                    tailored women&apos;s silhouettes, and everyday essentials —
+                    crisp casual shirts, track pants, and everyday essentials —
                     direct from Affordable Wear Tenkasi to your doorstep.
                   </p>
 
@@ -640,10 +618,10 @@ function StorefrontApp() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/women')}
+                      onClick={() => navigate('/offers')}
                       className="px-6 py-3.5 border border-zinc-600 text-white text-xs font-bold uppercase tracking-wider hover:border-white transition-colors cursor-pointer"
                     >
-                      Shop Women
+                      Today&apos;s Offers
                     </button>
                   </div>
 
@@ -681,20 +659,20 @@ function StorefrontApp() {
                     </div>
                   </div>
                   <div
-                    onClick={() => navigate('/women')}
+                    onClick={() => navigate('/collection/men-shirts')}
                     className="group relative aspect-[3/4] overflow-hidden border border-zinc-800 cursor-pointer"
                   >
                     <img
-                      src="/src/assets/images/dress_poplin_shirtdress_slate_1795773133750.jpg"
-                      alt="Affordable Wear Women Collection Model"
+                      src="/src/assets/images/mens_casual_shirt_1795778834494.jpg"
+                      alt="Affordable Wear Men Everyday Shirts"
                       className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent p-4">
                       <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-300">
-                        Women&apos;s Edit
+                        Shirts Starting ₹199
                       </span>
                       <span className="font-display text-base font-bold uppercase">
-                        Shop Women →
+                        Shop Shirts →
                       </span>
                     </div>
                   </div>
@@ -702,69 +680,155 @@ function StorefrontApp() {
               </div>
             </section>
 
-            {/* 2. PROMINENT MEN | WOMEN STRICTLY SEPARATED SECTIONS */}
+            {/* 1B. EVERYDAY VALUE STARTING PRICES (SHIRT ₹199 · T-SHIRT ₹99 · TRACK ₹159 · SHORTS ₹99) */}
+            <section className="bg-zinc-50 border-b border-zinc-200 py-8 sm:py-10">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">
+                      Factory-Direct Store Pricing · Tenkasi
+                    </span>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-tight text-zinc-950">
+                      Starting Prices — Everyday Drops
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/offers')}
+                    className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
+                  >
+                    Shop Value Deals →
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+                  {(
+                    [
+                      {
+                        label: 'Shirt',
+                        startingPrice: 199,
+                        categoryName: 'Shirts',
+                        fallbackSlug: 'men-shirts',
+                        fallbackImage:
+                          '/src/assets/images/mens_casual_shirt_1795778834494.jpg',
+                      },
+                      {
+                        label: 'T-Shirt',
+                        startingPrice: 99,
+                        categoryName: 'T-Shirts',
+                        fallbackSlug: 'men-t-shirts',
+                        fallbackImage:
+                          '/assets/aistudio/IMG-20261127-WA0007_bac3e4c7.jpg',
+                      },
+                      {
+                        label: 'Track',
+                        startingPrice: 159,
+                        categoryName: 'Track Pants',
+                        fallbackSlug: 'men-track-pants',
+                        fallbackImage:
+                          '/src/assets/images/mens_track_pants_1795778834923.jpg',
+                      },
+                      {
+                        label: 'Shorts',
+                        startingPrice: 99,
+                        categoryName: 'Shorts',
+                        fallbackSlug: 'men-shorts',
+                        fallbackImage:
+                          '/src/assets/images/mens_cotton_shorts_1795778834839.jpg',
+                      },
+                    ] as const
+                  ).map((spot) => {
+                    const matchingCat = categories.find(
+                      (c) =>
+                        c.name.toLowerCase() === spot.categoryName.toLowerCase()
+                    );
+                    const matchingProducts = products
+                      .filter(
+                        (p) =>
+                          p.category.toLowerCase() ===
+                          spot.categoryName.toLowerCase()
+                      )
+                      .sort((a, b) => a.sellingPriceInr - b.sellingPriceInr);
+                    const lowestProd = matchingProducts[0] || null;
+                    const displayPrice = lowestProd
+                      ? Math.min(lowestProd.sellingPriceInr, spot.startingPrice)
+                      : spot.startingPrice;
+                    const cardImg = lowestProd?.imageUrl || spot.fallbackImage;
+
+                    return (
+                      <button
+                        key={spot.label}
+                        type="button"
+                        onClick={() => {
+                          if (lowestProd) {
+                            setSelectedProduct(lowestProd);
+                          } else if (matchingCat) {
+                            openCollection(matchingCat);
+                          } else {
+                            navigate(`/collection/${spot.fallbackSlug}`);
+                          }
+                        }}
+                        className="group bg-white border border-zinc-200 hover:border-zinc-950 transition-colors text-left overflow-hidden flex flex-col cursor-pointer"
+                      >
+                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-100">
+                          <img
+                            src={cardImg}
+                            alt={`${spot.label} starting at ₹${displayPrice}`}
+                            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute top-2.5 left-2.5 bg-zinc-950 text-white px-2.5 py-1 text-xs font-mono font-bold">
+                            ₹{displayPrice}
+                          </div>
+                        </div>
+                        <div className="p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                              Starting At
+                            </span>
+                            <span className="font-display text-base sm:text-lg font-bold uppercase text-zinc-950">
+                              {spot.label} — ₹{displayPrice}
+                            </span>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-950 shrink-0 transition-colors" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            {/* 2. MEN'S COLLECTIONS & CATEGORIES */}
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-4">
                 <div>
                   <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-                    Dedicated Store Divisions
+                    Curated Store Collections
                   </span>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-zinc-950">
-                    Shop By Section — MEN | WOMEN
+                    Shop Men&apos;s Collections
                   </h2>
                 </div>
 
-                {/* Strict MEN | WOMEN Switcher */}
-                <div className="inline-flex border border-zinc-950">
-                  <button
-                    type="button"
-                    onClick={() => setHomeGenderTab('MEN')}
-                    className={`px-7 py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                      homeGenderTab === 'MEN'
-                        ? 'bg-zinc-950 text-white'
-                        : 'bg-white text-zinc-950 hover:bg-zinc-100'
-                    }`}
-                  >
-                    MEN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHomeGenderTab('WOMEN')}
-                    className={`px-7 py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                      homeGenderTab === 'WOMEN'
-                        ? 'bg-zinc-950 text-white'
-                        : 'bg-white text-zinc-950 hover:bg-zinc-100'
-                    }`}
-                  >
-                    WOMEN
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/men')}
+                  className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer self-start sm:self-auto"
+                >
+                  View All Men →
+                </button>
               </div>
 
-              {/* Meesho-Style Quick Category Browser for Active Division ONLY */}
+              {/* Meesho-Style Quick Category Browser */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-zinc-700">
-                    {homeGenderTab === 'MEN'
-                      ? "Men's Categories"
-                      : "Women's Categories"}
+                    Men&apos;s Categories
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(homeGenderTab === 'MEN' ? '/men' : '/women')
-                    }
-                    className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
-                  >
-                    View All {homeGenderTab} →
-                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
-                  {(homeGenderTab === 'MEN'
-                    ? menCategories
-                    : womenCategories
-                  ).map((cat) => (
+                  {menCategories.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -782,18 +846,16 @@ function StorefrontApp() {
                 </div>
               </div>
 
-              {/* Strictly Isolated Products for Selected MEN or WOMEN tab */}
+              {/* Featured Men's Products */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 pt-2">
-                {(homeGenderTab === 'MEN' ? menProducts : womenProducts)
-                  .slice(0, 4)
-                  .map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      onSelect={setSelectedProduct}
-                      onRequireAuthForWishlist={() => navigate('/login')}
-                    />
-                  ))}
+                {menProducts.slice(0, 4).map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onSelect={setSelectedProduct}
+                    onRequireAuthForWishlist={() => navigate('/login')}
+                  />
+                ))}
               </div>
             </section>
 
@@ -968,9 +1030,9 @@ function StorefrontApp() {
                     Visit Affordable Wear in Tenkasi
                   </h2>
                   <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
-                    Try our fabrics in person, explore Men&apos;s, Women&apos;s,
-                    and Unisex collections at factory-direct prices, or order
-                    online with instant dispatch and easy store exchange.
+                    Try our fabrics in person, explore Men&apos;s and Unisex
+                    collections at factory-direct prices, or order online with
+                    instant dispatch and easy store exchange.
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-zinc-200">
@@ -979,9 +1041,11 @@ function StorefrontApp() {
                         <MapPin className="w-4 h-4" /> Store Address
                       </span>
                       <p>
-                        Kuthukalvalasai IT Mukku,
+                        Affordable Wears,
                         <br />
-                        Tenkasi, Tamil Nadu, India.
+                        4/36, South St, Kuthukalvalasai,
+                        <br />
+                        Tenkasi, Tamil Nadu 627803, India.
                       </p>
                     </div>
                     <div className="p-4 border border-zinc-800 bg-zinc-900/60 space-y-1.5">
@@ -1045,8 +1109,8 @@ function StorefrontApp() {
               Affordable Wear
             </span>
             <span className="ml-2">
-              · Quality Fashion. Affordable Prices. · Kuthukalvalasai IT Mukku,
-              Tenkasi, TN
+              · Quality Fashion. Affordable Prices. · 4/36, South St,
+              Kuthukalvalasai, Tenkasi 627803
             </span>
           </div>
 
@@ -1057,13 +1121,6 @@ function StorefrontApp() {
               className="hover:text-white cursor-pointer"
             >
               Men
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/women')}
-              className="hover:text-white cursor-pointer"
-            >
-              Women
             </button>
             <button
               type="button"

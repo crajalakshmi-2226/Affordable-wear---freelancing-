@@ -221,7 +221,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                   Customer Login
                 </h2>
                 <p className="text-xs text-zinc-600 leading-relaxed">
-                  Shop Men & Women drops, manage wishlist, saved addresses, and
+                  Shop Men&apos;s drops, manage wishlist, saved addresses, and
                   track your orders.
                 </p>
               </div>

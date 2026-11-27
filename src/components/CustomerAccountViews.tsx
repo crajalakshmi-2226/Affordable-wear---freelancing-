@@ -490,7 +490,7 @@ export function CustomerAccountViews({
                 type="tel"
                 value={profilePhone}
                 onChange={(e) => setProfilePhone(e.target.value)}
-                placeholder="+91 98421 00412"
+                placeholder="Enter 10-digit mobile number"
                 className="w-full h-10 px-3 text-sm border border-zinc-300"
               />
             </div>

@@ -578,7 +578,7 @@ async function startServer() {
       if (!isValidGender(gender)) {
         return res
           .status(400)
-          .json({ error: 'Gender must be MEN, WOMEN, or UNISEX.' });
+          .json({ error: 'Gender must be MEN or UNISEX.' });
       }
       try {
         const created = await createCategory({

@@ -15,7 +15,7 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export const PAYMENT_METHODS = ['UPI', 'RAZORPAY', 'COD'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export const GENDERS = ['MEN', 'WOMEN', 'UNISEX'] as const;
+export const GENDERS = ['MEN', 'UNISEX'] as const;
 export type ProductGender = (typeof GENDERS)[number];
 
 export interface ProductColorOption {
@@ -272,7 +272,7 @@ export function validateProductPayload(input: ProductPayloadInput): {
   const genderRaw =
     typeof input.gender === 'string' ? input.gender.trim().toUpperCase() : '';
   if (!isValidGender(genderRaw)) {
-    return { valid: false, error: 'Select MEN, WOMEN, or UNISEX.' };
+    return { valid: false, error: 'Select MEN or UNISEX.' };
   }
 
   const category =

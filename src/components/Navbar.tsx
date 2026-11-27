@@ -29,7 +29,6 @@ export function Navbar({
   const navItems: Array<{ label: string; route: AppRoute; accent?: boolean }> = [
     { label: 'Home', route: '/' },
     { label: 'Men', route: '/men' },
-    { label: 'Women', route: '/women' },
     { label: 'Collections', route: '/collections' },
     { label: 'New Arrivals', route: '/new-arrivals' },
     { label: 'Offers', route: '/offers', accent: true },

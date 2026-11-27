@@ -47,7 +47,7 @@ test('formatInr formats Indian Rupee currency cleanly', () => {
   assert.equal(formatInr(1499), '₹1,499');
 });
 
-test('validateProductPayload enforces MEN/WOMEN gender, pricing, and multi-image rules', () => {
+test('validateProductPayload enforces MEN/UNISEX gender, pricing, and multi-image rules', () => {
   const invalid = validateProductPayload({
     name: 'Test',
     gender: 'INVALID',

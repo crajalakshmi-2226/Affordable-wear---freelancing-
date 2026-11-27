@@ -61,12 +61,12 @@ interface StoreContextValue {
 const DEFAULT_SETTINGS: StoreSettings = {
   id: 1,
   announcementText:
-    'New Drop Live · Extra 10% OFF with code AW10 · Free Delivery above ₹999 · Tenkasi Flagship Open Daily',
+    'Everyday Value Live · Shirts from ₹199 · T-Shirts from ₹99 · Tracks from ₹159 · Shorts from ₹99 · Extra 10% OFF code AW10',
   codEnabled: true,
   freeShippingThresholdInr: 999,
   deliveryChargeInr: 79,
-  storePhone: '+91 98421 00412',
-  whatsappNumber: '919842100412',
+  storePhone: '+91 63694 53634',
+  whatsappNumber: '916369453634',
   storeHours: 'Mon – Sun: 9:30 AM – 9:30 PM',
 };
 

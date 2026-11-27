@@ -60,12 +60,12 @@ export const customers = pgTable('customers', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// Owner-managed dynamic categories (MEN / WOMEN / UNISEX)
+// Owner-managed dynamic categories (MEN / UNISEX)
 export const categories = pgTable('categories', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  gender: text('gender').notNull(), // 'MEN' | 'WOMEN' | 'UNISEX'
+  gender: text('gender').notNull(), // 'MEN' | 'UNISEX'
   sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -77,7 +77,7 @@ export const products = pgTable('products', {
   sku: text('sku').notNull().unique(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  gender: text('gender').notNull(), // 'MEN' | 'WOMEN' | 'UNISEX'
+  gender: text('gender').notNull(), // 'MEN' | 'UNISEX'
   categoryId: integer('category_id').references(() => categories.id, {
     onDelete: 'set null',
   }),
@@ -147,8 +147,8 @@ export const storeSettings = pgTable('store_settings', {
     .default(999)
     .notNull(),
   deliveryChargeInr: integer('delivery_charge_inr').default(79).notNull(),
-  storePhone: text('store_phone').default('+91 98421 00412').notNull(),
-  whatsappNumber: text('whatsapp_number').default('919842100412').notNull(),
+  storePhone: text('store_phone').default('+91 63694 53634').notNull(),
+  whatsappNumber: text('whatsapp_number').default('916369453634').notNull(),
   storeHours: text('store_hours')
     .default('Mon – Sun: 9:30 AM – 9:30 PM')
     .notNull(),

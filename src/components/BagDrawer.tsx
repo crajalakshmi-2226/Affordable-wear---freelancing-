@@ -269,7 +269,7 @@ export function BagDrawer({ navigate }: BagDrawerProps) {
                   Your cart is empty
                 </p>
                 <p className="text-xs text-zinc-500">
-                  Explore our Men, Women, and New Arrivals drops.
+                  Explore our Men&apos;s Drops, Everyday Value, and New Arrivals.
                 </p>
               </div>
               <button
@@ -532,7 +532,7 @@ export function BagDrawer({ navigate }: BagDrawerProps) {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98421 00412"
+                    placeholder="Enter 10-digit mobile number"
                     className="w-full h-10 px-3 text-xs border border-zinc-300 focus:outline-none focus:border-zinc-950"
                   />
                 </div>

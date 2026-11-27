@@ -519,7 +519,7 @@ export function ProductDetailModal({
               <div className="flex items-center gap-2 text-zinc-600 pt-1">
                 <ShieldCheck className="w-4 h-4 text-zinc-950 shrink-0" />
                 <span>
-                  Available online & at Affordable Wear Flagship, Kuthukalvalasai IT Mukku, Tenkasi
+                  Available online &amp; at Affordable Wears, 4/36, South St, Kuthukalvalasai, Tenkasi 627803
                 </span>
               </div>
             </div>

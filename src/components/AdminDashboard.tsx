@@ -733,7 +733,6 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       className="w-full h-9 px-2 text-xs border border-zinc-300 bg-white"
                     >
                       <option value="MEN">MEN</option>
-                      <option value="WOMEN">WOMEN</option>
                       <option value="UNISEX">UNISEX</option>
                     </select>
                   </div>
@@ -1217,7 +1216,6 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       className="w-full h-10 px-2 text-xs border border-zinc-300 bg-white"
                     >
                       <option value="MEN">MEN</option>
-                      <option value="WOMEN">WOMEN</option>
                       <option value="UNISEX">UNISEX</option>
                     </select>
                   </div>
