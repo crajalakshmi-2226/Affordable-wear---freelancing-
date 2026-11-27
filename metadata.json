@@ -1,0 +1,6 @@
+{
+  "name": "Affordable Wear",
+  "description": "Quality Fashion. Affordable Prices. Unisex fashion store with online shopping and physical store in Tenkasi, Tamil Nadu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
