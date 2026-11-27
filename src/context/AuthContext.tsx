@@ -84,6 +84,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [adminToken]
   );
 
+  const safeParseJson = async (res: Response) => {
+    try {
+      return await res.json();
+    } catch {
+      return {};
+    }
+  };
+
   const registerCustomer = useCallback(
     async (params: { fullName: string; email: string; password: string }) => {
       try {
@@ -92,7 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok) {
           return { error: data.error || 'Registration failed.' };
         }
@@ -115,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok) {
           return { error: data.error || 'Sign in failed.' };
         }
@@ -131,6 +139,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginCustomerWithGoogle = useCallback(async () => {
+    if (!auth || !googleAuthProvider) {
+      return {
+        error:
+          'Google Sign-In is unavailable in this browser session. Please sign in or register with email and password above.',
+      };
+    }
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
@@ -139,16 +153,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) {
-        return { error: data.error || 'Google sign-in failed.' };
+        return { error: data.error || 'Google sign-in verification failed.' };
       }
       setCustomerToken(data.token);
       setCustomer(data.customer);
       setPendingVerificationToken(null);
       return {};
-    } catch {
-      return { error: 'Google sign-in was cancelled or failed.' };
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        return {
+          error:
+            'Google Sign-In is not enabled for this preview domain. Please sign in or create an account with email and password above.',
+        };
+      }
+      if (code === 'auth/popup-blocked') {
+        return {
+          error:
+            'Browser blocked the Google pop-up window. Please allow pop-ups or use email and password sign in above.',
+        };
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        return { error: 'Google sign-in window was closed before finishing.' };
+      }
+      return {
+        error:
+          'Google sign-in could not complete. You can sign in or register with your email and password above.',
+      };
     }
   }, []);
 
@@ -159,7 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) {
         return { error: data.error || 'Verification failed.' };
       }
@@ -176,7 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await customerFetch('/api/customer/auth/resend-verification', {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) {
         return { error: data.error || 'Unable to resend verification.' };
       }
@@ -200,7 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           method: 'PATCH',
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok) {
           return { error: data.error || 'Unable to update profile.' };
         }
@@ -227,7 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok) {
           return { error: data.error || 'Administrator sign in failed.' };
         }
@@ -253,7 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok) {
           return { error: data.error || 'Owner setup failed.' };
         }

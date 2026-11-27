@@ -1,4 +1,12 @@
-import { CheckCircle2, MailCheck, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  MailCheck,
+  ShieldCheck,
+  ShoppingBag,
+  Store,
+} from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import type { AppRoute } from '../types';
@@ -11,6 +19,7 @@ interface CustomerAuthViewProps {
 export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
   const {
     customer,
+    admin,
     pendingVerificationToken,
     registerCustomer,
     loginCustomer,
@@ -19,6 +28,11 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
     resendCustomerVerification,
   } = useAuth();
 
+  // Ask "Customer Login or Owner Login" as soon as entering /login
+  const [selectedPortal, setSelectedPortal] = useState<'choose' | 'customer'>(
+    mode === 'signup' ? 'customer' : 'choose'
+  );
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,6 +40,16 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setError(null);
+    setInfo(null);
+    if (mode === 'signup') {
+      setSelectedPortal('customer');
+    } else if (customer && !customer.emailVerified) {
+      setSelectedPortal('customer');
+    }
+  }, [mode, customer]);
 
   useEffect(() => {
     if (customer?.emailVerified) {
@@ -77,10 +101,16 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
 
   const handleGoogle = async () => {
     setError(null);
-    const res = await loginCustomerWithGoogle();
-    if (res.error) setError(res.error);
+    setSubmitting(true);
+    try {
+      const res = await loginCustomerWithGoogle();
+      if (res.error) setError(res.error);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
+  // Unverified email step
   if (customer && !customer.emailVerified) {
     return (
       <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
@@ -95,21 +125,24 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
             </h1>
             <p className="text-xs text-zinc-600">
               Verify <strong>{customer.email}</strong> to unlock checkout and
-              saved delivery preferences.
+              saved delivery addresses.
             </p>
           </div>
 
           {pendingVerificationToken && (
             <div className="p-3 bg-zinc-50 border border-zinc-200 text-xs space-y-1">
               <p className="text-zinc-600">Your verification code:</p>
-              <code className="block font-mono text-sm font-bold text-zinc-950 select-all">
+              <code className="block font-mono text-sm font-bold text-zinc-950 select-all break-all">
                 {pendingVerificationToken}
               </code>
             </div>
           )}
 
           {error && (
-            <div className="p-3 text-xs bg-red-50 border border-red-200 text-red-900">
+            <div
+              role="alert"
+              className="p-3 text-xs bg-red-50 border border-red-200 text-red-900"
+            >
               {error}
             </div>
           )}
@@ -153,16 +186,133 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
     );
   }
 
+  // Entry Prompt: Ask "Customer Login" or "Owner Login" immediately
+  if (selectedPortal === 'choose' && mode === 'login') {
+    return (
+      <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
+        <div className="w-full max-w-xl bg-white border border-zinc-200 p-8 sm:p-10 space-y-6">
+          <div className="space-y-2 border-b border-zinc-100 pb-5 text-center">
+            <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">
+              Affordable Wear · Account Access
+            </span>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
+              Choose Login Type
+            </h1>
+            <p className="text-xs text-zinc-600">
+              Select whether you are signing in as a Shop Customer or as the
+              Store Owner.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setSelectedPortal('customer');
+              }}
+              className="group text-left p-6 border-2 border-zinc-200 hover:border-zinc-950 bg-white transition-colors space-y-3 cursor-pointer"
+            >
+              <div className="w-10 h-10 bg-zinc-950 text-white flex items-center justify-center">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-zinc-950">
+                  Customer Login
+                </h2>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Shop Men & Women drops, manage wishlist, saved addresses, and
+                  track your orders.
+                </p>
+              </div>
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-zinc-950 group-hover:underline underline-offset-4">
+                Continue as Customer →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(admin ? '/admin' : '/admin/login')}
+              className="group text-left p-6 border-2 border-zinc-200 hover:border-zinc-950 bg-zinc-50 transition-colors space-y-3 cursor-pointer"
+            >
+              <div className="w-10 h-10 bg-zinc-950 text-white flex items-center justify-center">
+                <Store className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-zinc-950 flex items-center gap-1.5">
+                  Owner Login <Lock className="w-3.5 h-3.5 text-zinc-500" />
+                </h2>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Private shop owner dashboard for products, categories, offers,
+                  orders & Tenkasi POS.
+                </p>
+              </div>
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-zinc-950 group-hover:underline underline-offset-4">
+                {admin ? 'Open Admin Dashboard →' : 'Continue as Owner →'}
+              </span>
+            </button>
+          </div>
+
+          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs text-zinc-500">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="hover:text-zinc-950 underline underline-offset-4 cursor-pointer"
+            >
+              Return to Storefront
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/signup')}
+              className="font-semibold text-zinc-950 hover:underline underline-offset-4 cursor-pointer"
+            >
+              New Customer? Create Account
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
       <div className="w-full max-w-md bg-white border border-zinc-200 p-8 space-y-6">
+        {/* Role Switcher Bar */}
+        <div className="grid grid-cols-2 border border-zinc-200 bg-zinc-50 p-1 text-xs font-bold uppercase tracking-wider">
+          <button
+            type="button"
+            onClick={() => setSelectedPortal('customer')}
+            className="py-2 bg-zinc-950 text-white cursor-pointer"
+          >
+            Customer Login
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(admin ? '/admin' : '/admin/login')}
+            className="py-2 text-zinc-700 hover:text-zinc-950 cursor-pointer"
+          >
+            Owner Login
+          </button>
+        </div>
+
         <div className="space-y-1.5 border-b border-zinc-100 pb-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            <ShieldCheck className="w-4 h-4 text-zinc-950" />
-            <span>Affordable Wear Customer Account</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              <ShieldCheck className="w-4 h-4 text-zinc-950" />
+              <span>Affordable Wear Customer Account</span>
+            </div>
+            {mode === 'login' && (
+              <button
+                type="button"
+                onClick={() => setSelectedPortal('choose')}
+                className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-950 cursor-pointer"
+              >
+                <ArrowLeft className="w-3 h-3" /> Back
+              </button>
+            )}
           </div>
           <h1 className="font-display text-2xl font-bold text-zinc-950">
-            {mode === 'signup' ? 'Create Account' : 'Customer Sign In'}
+            {mode === 'signup' ? 'Create Customer Account' : 'Customer Sign In'}
           </h1>
           <p className="text-xs text-zinc-600">
             {mode === 'signup'
@@ -212,6 +362,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               id="cust-email"
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -230,6 +381,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               id="cust-password"
               type="password"
               required
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Min 8 chars with letters & numbers"
@@ -260,6 +412,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
 
         <button
           type="button"
+          disabled={submitting}
           onClick={handleGoogle}
           className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 flex items-center justify-center gap-2 cursor-pointer"
         >
@@ -273,7 +426,11 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               Already have an account?{' '}
               <button
                 type="button"
-                onClick={() => navigate('/login')}
+                onClick={() => {
+                  setError(null);
+                  setSelectedPortal('customer');
+                  navigate('/login');
+                }}
                 className="font-semibold text-zinc-950 underline underline-offset-4 cursor-pointer"
               >
                 Sign In
@@ -284,7 +441,10 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               New to Affordable Wear?{' '}
               <button
                 type="button"
-                onClick={() => navigate('/signup')}
+                onClick={() => {
+                  setError(null);
+                  navigate('/signup');
+                }}
                 className="font-semibold text-zinc-950 underline underline-offset-4 cursor-pointer"
               >
                 Create Account

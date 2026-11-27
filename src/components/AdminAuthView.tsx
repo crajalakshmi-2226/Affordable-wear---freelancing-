@@ -12,6 +12,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
 
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
+  const [envConfigured, setEnvConfigured] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -19,34 +20,31 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const fetchStatus = async () => {
+    setLoadingStatus(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/auth/status');
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Unable to verify owner portal status.');
+        return;
+      }
+      setRequiresClaim(Boolean(data.requiresClaim));
+      setEnvConfigured(Boolean(data.envConfigured));
+    } catch {
+      setError('Unable to check owner portal status. Please try again.');
+    } finally {
+      setLoadingStatus(false);
+    }
+  };
+
   useEffect(() => {
     if (admin) {
       navigate('/admin');
       return;
     }
-
-    let cancelled = false;
-    fetch('/api/admin/auth/status')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) {
-          setRequiresClaim(Boolean(data.requiresClaim));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError('Unable to check owner portal status.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadingStatus(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    void fetchStatus();
   }, [admin, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -64,7 +62,11 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
         : await loginAdmin({ email, password });
 
       if (res.error) {
-        setError(res.error);
+        setError(
+          envConfigured && !requiresClaim
+            ? `${res.error} Please check the ADMIN_EMAIL and ADMIN_PASSWORD configured in your environment secrets.`
+            : res.error
+        );
       } else {
         navigate('/admin');
       }
@@ -74,8 +76,25 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
   };
 
   return (
-    <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-6 py-16">
+    <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
       <div className="w-full max-w-md bg-white border border-zinc-200 p-8 space-y-6">
+        {/* Role Switcher Bar */}
+        <div className="grid grid-cols-2 border border-zinc-200 bg-zinc-50 p-1 text-xs font-bold uppercase tracking-wider">
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="py-2 text-zinc-700 hover:text-zinc-950 cursor-pointer"
+          >
+            Customer Login
+          </button>
+          <button
+            type="button"
+            className="py-2 bg-zinc-950 text-white cursor-pointer"
+          >
+            Owner Login
+          </button>
+        </div>
+
         <div className="space-y-2 border-b border-zinc-100 pb-5">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -107,9 +126,18 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
             {error && (
               <div
                 role="alert"
-                className="p-3 text-xs text-red-900 bg-red-50 border border-red-200"
+                className="p-3 text-xs text-red-900 bg-red-50 border border-red-200 space-y-2"
               >
-                {error}
+                <p>{error}</p>
+                {error.includes('status') && (
+                  <button
+                    type="button"
+                    onClick={() => void fetchStatus()}
+                    className="underline font-semibold cursor-pointer"
+                  >
+                    Retry Status Check
+                  </button>
+                )}
               </div>
             )}
 

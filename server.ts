@@ -71,7 +71,7 @@ import {
   requireVerifiedCustomer,
 } from './src/middleware/auth.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const UPLOAD_ROOT = path.resolve(process.cwd(), 'public_uploads');
 
 if (!fs.existsSync(UPLOAD_ROOT)) {
@@ -84,7 +84,13 @@ function getEnvAdminCredentials(): {
 } | null {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
-  if (email && password && password.length > 0) {
+  if (
+    email &&
+    password &&
+    password.length > 0 &&
+    !email.startsWith('my_') &&
+    !password.startsWith('MY_')
+  ) {
     return { email, password };
   }
   return null;
@@ -202,12 +208,17 @@ async function startServer() {
     try {
       const envAdmin = getEnvAdminCredentials();
       if (envAdmin) {
-        return res.json({ configured: true, requiresClaim: false });
+        return res.json({
+          configured: true,
+          requiresClaim: false,
+          envConfigured: true,
+        });
       }
       const existingCount = await getAdminAccountCount();
       return res.json({
         configured: existingCount > 0,
         requiresClaim: existingCount === 0,
+        envConfigured: false,
       });
     } catch {
       res.status(500).json({ error: 'Unable to check admin status.' });
