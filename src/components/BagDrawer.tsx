@@ -15,6 +15,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { mediaUrl } from '../lib/api';
 import {
   calculateStateDeliveryCharge,
   formatInr,
@@ -404,7 +405,7 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
                     className="flex gap-3.5 pb-4 border-b border-zinc-100"
                   >
                     <img
-                      src={item.imageUrl}
+                      src={mediaUrl(item.imageUrl)}
                       alt={item.name}
                       className="w-20 h-24 object-cover object-top border border-zinc-200 shrink-0"
                     />

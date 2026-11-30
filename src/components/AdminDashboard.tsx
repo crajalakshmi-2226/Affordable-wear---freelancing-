@@ -25,6 +25,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { mediaUrl } from '../lib/api';
 import {
   computeDiscountPercent,
   formatInr,
@@ -1430,7 +1431,7 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <img
-                            src={prod.imageUrl}
+                            src={mediaUrl(prod.imageUrl)}
                             alt={prod.name}
                             className="w-12 h-16 object-cover border border-zinc-200 shrink-0"
                           />
@@ -1874,7 +1875,7 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       >
                         <div className="flex items-center gap-3">
                           <img
-                            src={c.imageUrl}
+                            src={mediaUrl(c.imageUrl)}
                             alt={c.name}
                             className="w-14 h-16 object-cover border border-zinc-200"
                           />
@@ -2455,7 +2456,7 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <img
-                            src={b.imageUrl}
+                            src={mediaUrl(b.imageUrl)}
                             alt={b.title}
                             className="w-16 h-12 object-cover border border-zinc-200 shrink-0"
                           />

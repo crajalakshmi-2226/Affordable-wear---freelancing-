@@ -23,6 +23,7 @@ import {
   calculateStateDeliveryCharge,
   computeDiscountPercent,
   OrderStatus,
+  PRIMARY_OWNER_EMAIL,
   ProductGender,
   slugifyText,
   validateUpiTransactionRef,
@@ -907,7 +908,12 @@ export async function ensureSeededStorefront(): Promise<void> {
   return seedPromise;
 }
 
-// --- Admin Account Helpers ---
+// --- Admin Account & DB Health Helpers ---
+
+export async function checkDatabaseHealth(): Promise<boolean> {
+  await db.execute(sql`SELECT 1`);
+  return true;
+}
 
 export async function getAdminAccountCount(): Promise<number> {
   const [{ total }] = await db
@@ -925,17 +931,96 @@ export async function getAdminByEmail(email: string) {
   return rows[0] ?? null;
 }
 
-export async function getPrimaryAdminAccount() {
+export async function getAdminById(id: number) {
   const rows = await db
     .select({
       id: adminAccounts.id,
       email: adminAccounts.email,
       displayName: adminAccounts.displayName,
+      role: adminAccounts.role,
+    })
+    .from(adminAccounts)
+    .where(eq(adminAccounts.id, id))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getPrimaryAdminAccount() {
+  const ownerRows = await db
+    .select({
+      id: adminAccounts.id,
+      email: adminAccounts.email,
+      displayName: adminAccounts.displayName,
+      role: adminAccounts.role,
+    })
+    .from(adminAccounts)
+    .where(eq(adminAccounts.email, PRIMARY_OWNER_EMAIL))
+    .limit(1);
+  if (ownerRows[0]) return ownerRows[0];
+
+  const rows = await db
+    .select({
+      id: adminAccounts.id,
+      email: adminAccounts.email,
+      displayName: adminAccounts.displayName,
+      role: adminAccounts.role,
     })
     .from(adminAccounts)
     .orderBy(asc(adminAccounts.id))
     .limit(1);
   return rows[0] ?? null;
+}
+
+export async function upsertOwnerAdminAccount(params: {
+  email: string;
+  passwordHash: string;
+  displayName: string;
+}) {
+  const normalizedEmail = params.email.toLowerCase().trim();
+  const rows = await db
+    .insert(adminAccounts)
+    .values({
+      email: normalizedEmail,
+      passwordHash: params.passwordHash,
+      displayName: params.displayName.trim() || 'Affordable Wear Owner',
+      role: 'ADMIN',
+    })
+    .onConflictDoUpdate({
+      target: adminAccounts.email,
+      set: {
+        passwordHash: params.passwordHash,
+        displayName: params.displayName.trim() || 'Affordable Wear Owner',
+        role: 'ADMIN',
+      },
+    })
+    .returning({
+      id: adminAccounts.id,
+      email: adminAccounts.email,
+      displayName: adminAccounts.displayName,
+      role: adminAccounts.role,
+    });
+  return rows[0];
+}
+
+export async function ensureProvisionedOwnerAdmin(params: {
+  ownerEmails: string[];
+  passwordHash: string | null;
+}): Promise<void> {
+  if (!params.passwordHash) return;
+  const uniqueEmails = Array.from(
+    new Set(
+      params.ownerEmails
+        .map((e) => e.toLowerCase().trim())
+        .filter((e) => e.includes('@'))
+    )
+  );
+  for (const email of uniqueEmails) {
+    await upsertOwnerAdminAccount({
+      email,
+      passwordHash: params.passwordHash,
+      displayName: 'Affordable Wear Owner',
+    });
+  }
 }
 
 export async function createFirstAdminAccount(params: {
@@ -954,6 +1039,7 @@ export async function createFirstAdminAccount(params: {
         email: params.email.toLowerCase().trim(),
         passwordHash: params.passwordHash,
         displayName: params.displayName.trim(),
+        role: 'ADMIN',
       })
       .returning();
     return inserted[0];

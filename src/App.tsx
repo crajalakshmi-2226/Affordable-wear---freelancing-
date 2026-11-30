@@ -30,6 +30,7 @@ import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider, useStore } from './context/StoreContext';
+import { mediaUrl } from './lib/api';
 import { formatInr, OFFICIAL_LOGO_URL } from './lib/commerce';
 import type {
   AppRoute,
@@ -78,7 +79,7 @@ function ComboOfferCard({ combo }: { combo: ComboRecord }) {
     <article className="bg-white border border-zinc-200 hover:border-red-700 transition-colors flex flex-col">
       <div className="relative aspect-[4/3] bg-zinc-100 overflow-hidden">
         <img
-          src={combo.imageUrl}
+          src={mediaUrl(combo.imageUrl)}
           alt={combo.name}
           loading="lazy"
           className="w-full h-full object-cover object-top"
@@ -859,10 +860,10 @@ function StorefrontApp() {
                   >
                     <div className="w-full aspect-[4/5] overflow-hidden bg-zinc-900">
                       <img
-                        src={
+                        src={mediaUrl(
                           heroBanner?.imageUrl ||
-                          '/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg'
-                        }
+                            '/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg'
+                        )}
                         alt="Affordable Wear Men Zip Polo Model"
                         className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                       />
@@ -993,7 +994,7 @@ function StorefrontApp() {
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-100">
                           <img
-                            src={cardImg}
+                            src={mediaUrl(cardImg)}
                             alt={`${spot.label} starting at ₹${displayPrice}`}
                             className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                           />

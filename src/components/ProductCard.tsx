@@ -1,5 +1,6 @@
 import { Heart } from 'lucide-react';
 import React, { useState } from 'react';
+import { mediaUrl } from '../lib/api';
 import { formatInr } from '../lib/commerce';
 import { useStore } from '../context/StoreContext';
 import type { ProductRecord } from '../types';
@@ -41,7 +42,7 @@ export function ProductCard({
       <div className="relative aspect-[3/4] bg-zinc-100 overflow-hidden">
         {!imgBroken && displayUrl ? (
           <img
-            src={displayUrl}
+            src={mediaUrl(displayUrl)}
             alt={product.name}
             loading="lazy"
             onError={() => setImgBroken(true)}

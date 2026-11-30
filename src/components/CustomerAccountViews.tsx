@@ -12,6 +12,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { mediaUrl } from '../lib/api';
 import {
   formatInr,
   INDIAN_STATES,
@@ -409,7 +410,7 @@ export function CustomerAccountViews({
                         >
                           <div className="flex items-center gap-3">
                             <img
-                              src={item.productImageUrl}
+                              src={mediaUrl(item.productImageUrl)}
                               alt={item.productName}
                               className="w-11 h-14 object-cover border border-zinc-200"
                             />

@@ -1,6 +1,7 @@
 import { CheckCircle2, Lock } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { apiUrl, describeBackendUnreachable } from '../lib/api';
 import { OFFICIAL_LOGO_URL } from '../lib/commerce';
 import type { AppRoute } from '../types';
 
@@ -27,13 +28,11 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
     setError(null);
     setApiUnreachable(false);
     try {
-      const res = await fetch('/api/admin/auth/status');
+      const res = await fetch(apiUrl('/api/admin/auth/status'));
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         setApiUnreachable(true);
-        setError(
-          `Owner portal backend API is unreachable on "${window.location.hostname}". Static deployments cannot reach the Cloud SQL server — please open your published App URL.`
-        );
+        setError(describeBackendUnreachable('Owner portal'));
         return;
       }
       const data = await res.json();
@@ -44,7 +43,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
       setRequiresClaim(Boolean(data.requiresClaim));
       setEnvConfigured(Boolean(data.envConfigured));
     } catch {
-      setError('Unable to check owner portal status. Please try again.');
+      setError(describeBackendUnreachable('Owner portal'));
     } finally {
       setLoadingStatus(false);
     }

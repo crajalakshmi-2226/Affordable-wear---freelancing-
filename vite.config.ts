@@ -4,8 +4,25 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function sanitizeViteApiBaseUrl(raw?: string): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return '';
+    const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${normalizedPath === '/' ? '' : normalizedPath}`;
+  } catch {
+    return '';
+  }
+}
+
 export default defineConfig(() => {
+  const safeApiBaseUrl = sanitizeViteApiBaseUrl(process.env.VITE_API_BASE_URL);
   return {
+    define: {
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(safeApiBaseUrl),
+    },
     plugins: [
       react(),
       tailwindcss(),

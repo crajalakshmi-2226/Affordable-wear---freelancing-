@@ -4,7 +4,7 @@ import {
   CustomerSessionClaims,
   verifySessionToken,
 } from '../lib/authCrypto.ts';
-import { getCustomerById } from '../db/repository.ts';
+import { getAdminById, getCustomerById } from '../db/repository.ts';
 
 export interface AdminRequest extends Request {
   admin?: AdminSessionClaims;
@@ -23,7 +23,7 @@ function extractBearerToken(req: Request): string | null {
   return token || null;
 }
 
-export function requireAdmin(
+export async function requireAdmin(
   req: AdminRequest,
   res: Response,
   next: NextFunction
@@ -43,8 +43,26 @@ export function requireAdmin(
       .json({ error: 'Forbidden: Authorized shop owner session required.' });
   }
 
-  req.admin = claims;
-  next();
+  try {
+    if (claims.sub > 0) {
+      const adminRecord = await getAdminById(claims.sub);
+      if (
+        !adminRecord ||
+        String(adminRecord.role).toUpperCase() !== 'ADMIN'
+      ) {
+        return res
+          .status(403)
+          .json({ error: 'Forbidden: Store owner ADMIN role required.' });
+      }
+    }
+    req.admin = claims;
+    next();
+  } catch (err) {
+    console.error('Admin verification error:', err);
+    return res
+      .status(500)
+      .json({ error: 'Administrator authorization verification failed.' });
+  }
 }
 
 export async function requireCustomer(

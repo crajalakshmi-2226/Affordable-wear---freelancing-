@@ -46,6 +46,7 @@ export const adminAccounts = pgTable('admin_accounts', {
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
   displayName: text('display_name').notNull(),
+  role: text('role').default('ADMIN').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

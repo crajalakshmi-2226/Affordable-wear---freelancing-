@@ -19,12 +19,14 @@ import {
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   buildUpiPaymentUri,
+  isAllowedCorsOrigin,
   isValidGender,
   isValidImageUrl,
   isValidOrderStatus,
   maskRecipientName,
   maskStreetAddress,
   normalizeOrderTrackingCode,
+  PRIMARY_OWNER_EMAIL,
   validateEmailFormat,
   validatePasswordStrength,
   validateProductPayload,
@@ -34,6 +36,7 @@ import {
   addProductReview,
   adjustProductStock,
   calculateOrderQuote,
+  checkDatabaseHealth,
   createAdminProduct,
   createBanner,
   createCategory,
@@ -48,6 +51,8 @@ import {
   deleteCombo,
   deleteCoupon,
   deleteDeliveryRate,
+  ensureProvisionedOwnerAdmin,
+  ensureSeededStorefront,
   findOrderForTracking,
   getAdminAccountCount,
   getAdminAnalytics,
@@ -85,6 +90,7 @@ import {
   updateStoreSettings,
   upsertDeliveryRate,
   upsertGoogleCustomer,
+  upsertOwnerAdminAccount,
   validateCouponByCode,
   verifyCustomerByTokenHash,
 } from './src/db/repository.ts';
@@ -104,28 +110,93 @@ if (!fs.existsSync(UPLOAD_ROOT)) {
 }
 
 function getEnvAdminCredentials(): {
-  email: string;
+  emails: string[];
   password: string;
 } | null {
-  const email = normalizeEnvEmail(process.env.ADMIN_EMAIL);
+  const rawEmail = normalizeEnvEmail(process.env.ADMIN_EMAIL);
   const password = process.env.ADMIN_PASSWORD;
-  if (
-    email &&
-    validateEmailFormat(email) &&
-    password &&
-    password.length > 0 &&
-    !email.startsWith('my_') &&
-    !password.startsWith('MY_')
-  ) {
-    return { email, password };
+  if (!password || password.length === 0 || password.startsWith('MY_')) {
+    return null;
   }
-  return null;
+
+  const emails = [PRIMARY_OWNER_EMAIL];
+  if (
+    rawEmail &&
+    validateEmailFormat(rawEmail) &&
+    !rawEmail.startsWith('my_') &&
+    !emails.includes(rawEmail)
+  ) {
+    emails.push(rawEmail);
+  }
+  return { emails, password };
 }
 
 async function startServer() {
   const app = express();
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (
+      typeof origin === 'string' &&
+      isAllowedCorsOrigin(
+        origin,
+        process.env.ALLOWED_ORIGINS,
+        process.env.APP_URL
+      )
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader(
+        'Access-Control-Allow-Methods',
+        'GET,POST,PATCH,PUT,DELETE,OPTIONS'
+      );
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '6mb' }));
   app.use('/uploads', express.static(UPLOAD_ROOT));
+
+  try {
+    const bootAdminEnv = getEnvAdminCredentials();
+    await ensureProvisionedOwnerAdmin({
+      ownerEmails: bootAdminEnv?.emails ?? [PRIMARY_OWNER_EMAIL],
+      passwordHash: bootAdminEnv ? hashPassword(bootAdminEnv.password) : null,
+    });
+    await ensureSeededStorefront();
+  } catch (err) {
+    console.error(
+      'Startup DB initialization warning:',
+      err instanceof Error ? err.message : 'Database connection deferred'
+    );
+  }
+
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      await checkDatabaseHealth();
+      const [adminCount] = await Promise.all([getAdminAccountCount()]);
+      res.json({
+        status: 'ok',
+        database: 'connected',
+        ownerConfigured: Boolean(getEnvAdminCredentials()) || adminCount > 0,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        status: 'error',
+        database: 'disconnected',
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
 
   // =========================================================================
   // PUBLIC STOREFRONT DATA (Categories, Products, Reviews, Store Info, Coupons)
@@ -311,6 +382,7 @@ async function startServer() {
   app.get('/api/admin/auth/status', async (_req: Request, res: Response) => {
     try {
       const envAdmin = getEnvAdminCredentials();
+      const existingCount = await getAdminAccountCount();
       if (envAdmin) {
         return res.json({
           configured: true,
@@ -318,7 +390,6 @@ async function startServer() {
           envConfigured: true,
         });
       }
-      const existingCount = await getAdminAccountCount();
       return res.json({
         configured: existingCount > 0,
         requiresClaim: existingCount === 0,
@@ -349,6 +420,12 @@ async function startServer() {
 
       if (!validateEmailFormat(email)) {
         return res.status(400).json({ error: 'Enter a valid owner email.' });
+      }
+      if (!isAuthorizedOwnerEmail(email, PRIMARY_OWNER_EMAIL)) {
+        return res.status(403).json({
+          error:
+            'Only the authorized Affordable Wear store owner account can claim owner access.',
+        });
       }
       const passwordIssue = validatePasswordStrength(password);
       if (passwordIssue) {
@@ -403,56 +480,64 @@ async function startServer() {
           .json({ error: 'Email and password are required.' });
       }
 
-      const envAdmin = getEnvAdminCredentials();
-      if (envAdmin) {
-        const ok =
-          timingSafeStringEqual(email, envAdmin.email) &&
-          timingSafeStringEqual(password, envAdmin.password);
-        if (!ok) {
-          return res
-            .status(401)
-            .json({ error: 'Invalid administrator credentials.' });
-        }
+      const dbAdmin = await getAdminByEmail(email);
+      if (
+        dbAdmin &&
+        String(dbAdmin.role).toUpperCase() === 'ADMIN' &&
+        verifyPassword(password, dbAdmin.passwordHash)
+      ) {
         const token = signSessionToken({
-          sub: 0,
-          email: envAdmin.email,
-          displayName: 'Store Owner',
+          sub: dbAdmin.id,
+          email: dbAdmin.email,
+          displayName: dbAdmin.displayName,
           role: 'admin',
         });
+
         return res.json({
           token,
           admin: {
-            id: 0,
-            email: envAdmin.email,
-            displayName: 'Store Owner',
+            id: dbAdmin.id,
+            email: dbAdmin.email,
+            displayName: dbAdmin.displayName,
             role: 'admin',
           },
         });
       }
 
-      const admin = await getAdminByEmail(email);
-      if (!admin || !verifyPassword(password, admin.passwordHash)) {
-        return res
-          .status(401)
-          .json({ error: 'Invalid administrator credentials.' });
+      const envAdmin = getEnvAdminCredentials();
+      const matchedEnvEmail = envAdmin?.emails.find((e) =>
+        timingSafeStringEqual(email, e)
+      );
+      if (
+        envAdmin &&
+        matchedEnvEmail &&
+        timingSafeStringEqual(password, envAdmin.password)
+      ) {
+        const syncedAdmin = await upsertOwnerAdminAccount({
+          email: matchedEnvEmail,
+          passwordHash: hashPassword(envAdmin.password),
+          displayName: 'Affordable Wear Owner',
+        });
+        const token = signSessionToken({
+          sub: syncedAdmin.id,
+          email: syncedAdmin.email,
+          displayName: syncedAdmin.displayName,
+          role: 'admin',
+        });
+        return res.json({
+          token,
+          admin: {
+            id: syncedAdmin.id,
+            email: syncedAdmin.email,
+            displayName: syncedAdmin.displayName,
+            role: 'admin',
+          },
+        });
       }
 
-      const token = signSessionToken({
-        sub: admin.id,
-        email: admin.email,
-        displayName: admin.displayName,
-        role: 'admin',
-      });
-
-      res.json({
-        token,
-        admin: {
-          id: admin.id,
-          email: admin.email,
-          displayName: admin.displayName,
-          role: 'admin',
-        },
-      });
+      return res
+        .status(401)
+        .json({ error: 'Invalid administrator credentials.' });
     } catch {
       res.status(500).json({ error: 'Administrator sign in failed.' });
     }
@@ -484,60 +569,78 @@ async function startServer() {
       }
 
       try {
-        const envAdmin = getEnvAdminCredentials();
-        if (envAdmin) {
-          if (!isAuthorizedOwnerEmail(decoded.email, envAdmin.email)) {
-            return res.status(403).json({
-              error:
-                'This Google account is not authorized as the store owner.',
-            });
-          }
+        const normalizedGoogleEmail = normalizeEnvEmail(decoded.email);
+        const dbAdmin = await getAdminByEmail(normalizedGoogleEmail);
+        if (dbAdmin && String(dbAdmin.role).toUpperCase() === 'ADMIN') {
           const token = signSessionToken({
-            sub: 0,
-            email: envAdmin.email,
-            displayName: decoded.name || 'Store Owner',
+            sub: dbAdmin.id,
+            email: dbAdmin.email,
+            displayName: decoded.name || dbAdmin.displayName,
             role: 'admin',
           });
           return res.json({
             token,
             admin: {
-              id: 0,
-              email: envAdmin.email,
-              displayName: decoded.name || 'Store Owner',
+              id: dbAdmin.id,
+              email: dbAdmin.email,
+              displayName: decoded.name || dbAdmin.displayName,
+              role: 'admin',
+            },
+          });
+        }
+
+        const envAdmin = getEnvAdminCredentials();
+        const matchedEnvEmail = envAdmin?.emails.find((e) =>
+          isAuthorizedOwnerEmail(normalizedGoogleEmail, e)
+        );
+        if (envAdmin && matchedEnvEmail) {
+          const syncedAdmin = await upsertOwnerAdminAccount({
+            email: matchedEnvEmail,
+            passwordHash: hashPassword(envAdmin.password),
+            displayName: decoded.name || 'Affordable Wear Owner',
+          });
+          const token = signSessionToken({
+            sub: syncedAdmin.id,
+            email: syncedAdmin.email,
+            displayName: decoded.name || syncedAdmin.displayName,
+            role: 'admin',
+          });
+          return res.json({
+            token,
+            admin: {
+              id: syncedAdmin.id,
+              email: syncedAdmin.email,
+              displayName: decoded.name || syncedAdmin.displayName,
               role: 'admin',
             },
           });
         }
 
         const primaryAdmin = await getPrimaryAdminAccount();
-        if (!primaryAdmin) {
-          return res.status(403).json({
-            error:
-              'Please configure the owner email and password first before using Google sign-in.',
-          });
-        }
-
-        if (!isAuthorizedOwnerEmail(decoded.email, primaryAdmin.email)) {
-          return res.status(403).json({
-            error: 'This Google account is not authorized as the store owner.',
-          });
-        }
-
-        const token = signSessionToken({
-          sub: primaryAdmin.id,
-          email: primaryAdmin.email,
-          displayName: primaryAdmin.displayName,
-          role: 'admin',
-        });
-
-        return res.json({
-          token,
-          admin: {
-            id: primaryAdmin.id,
+        if (
+          primaryAdmin &&
+          String(primaryAdmin.role).toUpperCase() === 'ADMIN' &&
+          isAuthorizedOwnerEmail(normalizedGoogleEmail, primaryAdmin.email)
+        ) {
+          const token = signSessionToken({
+            sub: primaryAdmin.id,
             email: primaryAdmin.email,
-            displayName: primaryAdmin.displayName,
+            displayName: decoded.name || primaryAdmin.displayName,
             role: 'admin',
-          },
+          });
+          return res.json({
+            token,
+            admin: {
+              id: primaryAdmin.id,
+              email: primaryAdmin.email,
+              displayName: decoded.name || primaryAdmin.displayName,
+              role: 'admin',
+            },
+          });
+        }
+
+        return res.status(403).json({
+          error: 'This Google account is not authorized as the store owner.',
         });
       } catch (err) {
         console.error('Admin Google login DB error:', err);

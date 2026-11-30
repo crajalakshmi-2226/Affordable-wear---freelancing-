@@ -26,8 +26,66 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const GENDERS = ['MEN', 'UNISEX'] as const;
 export type ProductGender = (typeof GENDERS)[number];
 
+export const PRIMARY_OWNER_EMAIL = 'awtenkasi@gmail.com';
+
 export const OFFICIAL_LOGO_URL =
   '/assets/aistudio/IMG-20261130-WA0001_00d5b94d.jpg';
+
+export function isAllowedCorsOrigin(
+  origin: string,
+  allowedOriginsEnv = '',
+  appUrlEnv = ''
+): boolean {
+  const trimmed = origin.trim();
+  if (!trimmed || trimmed === '*') return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.origin !== trimmed) {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return true;
+  }
+  if (
+    parsed.protocol === 'https:' &&
+    (host.endsWith('.vercel.app') || host.endsWith('.run.app'))
+  ) {
+    return true;
+  }
+
+  const extraOrigins: string[] = [];
+  if (appUrlEnv.trim()) {
+    try {
+      extraOrigins.push(new URL(appUrlEnv.trim()).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  if (allowedOriginsEnv.trim()) {
+    for (const candidate of allowedOriginsEnv.split(',')) {
+      const cleaned = candidate.trim();
+      if (!cleaned || cleaned === '*') continue;
+      try {
+        extraOrigins.push(new URL(cleaned).origin);
+      } catch {
+        // Ignore malformed entry
+      }
+    }
+  }
+
+  return extraOrigins.includes(parsed.origin);
+}
 
 export const INDIAN_STATES = [
   'Tamil Nadu',

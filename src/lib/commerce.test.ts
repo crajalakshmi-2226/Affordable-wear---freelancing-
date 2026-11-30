@@ -144,9 +144,11 @@ test('validation helpers check email, passwords, URLs, slugs, and order statuses
 
 import {
   getOrderTrackingSummary,
+  isAllowedCorsOrigin,
   maskRecipientName,
   maskStreetAddress,
   normalizeOrderTrackingCode,
+  PRIMARY_OWNER_EMAIL,
   resolveOrderStageIndex,
 } from './commerce';
 
@@ -177,4 +179,60 @@ test('order tracking helpers normalize Order ID, resolve progress stages, and ma
   assert.equal(maskRecipientName('Karthik Raja'), 'Ka**** Ra**');
   assert.equal(maskStreetAddress('42 South Car Street').startsWith('*** '), true);
 });
+
+test('isAllowedCorsOrigin allows Vercel, Cloud Run, localhost, and configured origins while rejecting wildcards and unknown sites', () => {
+  assert.equal(PRIMARY_OWNER_EMAIL, 'awtenkasi@gmail.com');
+  assert.equal(isAllowedCorsOrigin('https://affordable-wear.vercel.app'), true);
+  assert.equal(
+    isAllowedCorsOrigin('https://ais-pre-abc-123.asia-east1.run.app'),
+    true
+  );
+  assert.equal(isAllowedCorsOrigin('http://localhost:3000'), true);
+  assert.equal(
+    isAllowedCorsOrigin(
+      'https://shop.affordablewear.in',
+      'https://shop.affordablewear.in, https://admin.affordablewear.in'
+    ),
+    true
+  );
+  assert.equal(isAllowedCorsOrigin('*'), false);
+  assert.equal(isAllowedCorsOrigin('https://evil-phish.example.com'), false);
+  assert.equal(isAllowedCorsOrigin('http://insecure-vercel.vercel.app'), false);
+});
+
+import { sanitizeApiBaseUrl } from './api';
+import { isValidPostgresConnectionString } from '../db/index';
+
+test('sanitizeApiBaseUrl accepts valid http(s) origins and rejects non-http or credential-bearing URLs', () => {
+  assert.equal(
+    sanitizeApiBaseUrl('https://api.affordablewear.in/'),
+    'https://api.affordablewear.in'
+  );
+  assert.equal(
+    sanitizeApiBaseUrl('http://localhost:3000'),
+    'http://localhost:3000'
+  );
+  assert.equal(
+    sanitizeApiBaseUrl('postgresql://user:pass@ep-sweet.neon.tech/neondb'),
+    ''
+  );
+  assert.equal(sanitizeApiBaseUrl('https://user:pass@api.example.com'), '');
+  assert.equal(sanitizeApiBaseUrl(''), '');
+});
+
+test('isValidPostgresConnectionString accepts postgres(ql) URIs and rejects website URLs', () => {
+  assert.equal(
+    isValidPostgresConnectionString(
+      'postgresql://neondb_owner:pass@ep-sweet.neon.tech/neondb?sslmode=require'
+    ),
+    true
+  );
+  assert.equal(
+    isValidPostgresConnectionString('https://affordable-wear.vercel.app'),
+    false
+  );
+  assert.equal(isValidPostgresConnectionString(''), false);
+});
+
+
 

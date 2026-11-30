@@ -15,6 +15,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { apiUrl, mediaUrl } from '../lib/api';
 import { formatInr } from '../lib/commerce';
 import type { ProductImageItem, ProductRecord, ProductReview } from '../types';
 
@@ -93,7 +94,7 @@ export function ProductDetailModal({
 
     let cancelled = false;
     setLoadingReviews(true);
-    fetch(`/api/products/${product.id}/reviews`)
+    fetch(apiUrl(`/api/products/${product.id}/reviews`))
       .then((r) => r.json())
       .then((d) => {
         if (!cancelled) setReviews(d.reviews || []);
@@ -269,7 +270,7 @@ export function ProductDetailModal({
               className="relative aspect-[3/4] max-h-[62vh] mx-auto w-full bg-white border border-zinc-200 overflow-hidden cursor-zoom-in select-none"
             >
               <img
-                src={activeImage?.url}
+                src={mediaUrl(activeImage?.url || '')}
                 alt={`${product.name} — ${activeImage?.label}`}
                 style={
                   isZoomed
@@ -327,7 +328,7 @@ export function ProductDetailModal({
                   }`}
                 >
                   <img
-                    src={img.url}
+                    src={mediaUrl(img.url)}
                     alt={img.label}
                     className="w-full h-full object-cover object-top"
                   />
@@ -680,7 +681,7 @@ export function ProductDetailModal({
             className="relative flex-1 w-full max-w-4xl flex items-center justify-center my-4 overflow-hidden"
           >
             <img
-              src={activeImage?.url}
+              src={mediaUrl(activeImage?.url || '')}
               alt={activeImage?.label}
               className="max-h-[78vh] w-auto object-contain"
             />
@@ -722,7 +723,7 @@ export function ProductDetailModal({
                 }`}
               >
                 <img
-                  src={img.url}
+                  src={mediaUrl(img.url)}
                   alt={img.label}
                   className="w-full h-full object-cover"
                 />

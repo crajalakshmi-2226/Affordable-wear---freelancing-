@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { apiUrl, describeBackendUnreachable } from '../lib/api';
 import { calculateCartPricing } from '../lib/commerce';
 import type {
   BannerRecord,
@@ -137,12 +138,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshStorefront = useCallback(async () => {
     try {
       setStorefrontError(null);
-      const res = await fetch('/api/storefront/bootstrap');
+      const res = await fetch(apiUrl('/api/storefront/bootstrap'));
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error(
-          'Storefront backend API is unreachable on this domain. Please open the hosted App URL with backend access.'
-        );
+        throw new Error(describeBackendUnreachable('Storefront'));
       }
       const data = await res.json();
       if (!res.ok) {
@@ -426,7 +425,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const applyCouponCode = useCallback(
     async (code: string): Promise<{ error?: string }> => {
       try {
-        const res = await fetch('/api/coupons/validate', {
+        const res = await fetch(apiUrl('/api/coupons/validate'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

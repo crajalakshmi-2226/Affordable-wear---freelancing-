@@ -14,6 +14,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { apiUrl, mediaUrl } from '../lib/api';
 import {
   formatInr,
   getOrderTrackingSummary,
@@ -54,7 +55,7 @@ export function OrderTrackingView({
       setError(null);
       try {
         const url = `/api/orders/track?orderId=${encodeURIComponent(check.normalized)}`;
-        const res = customer ? await customerFetch(url) : await fetch(url);
+        const res = customer ? await customerFetch(url) : await fetch(apiUrl(url));
         const data = await res.json();
         if (!res.ok) {
           setError(data.error || 'Order not found.');
@@ -502,7 +503,7 @@ export function OrderTrackingView({
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
                     <img
-                      src={item.productImageUrl}
+                      src={mediaUrl(item.productImageUrl)}
                       alt={item.productName}
                       className="w-12 h-14 object-cover border border-zinc-200 shrink-0"
                     />

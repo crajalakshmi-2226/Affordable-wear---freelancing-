@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
+import { apiUrl, describeBackendUnreachable } from '../lib/api';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import type { AdminUser, CustomerUser, SavedAddress } from '../types';
 
@@ -66,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (init.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      return fetch(url, { ...init, headers });
+      return fetch(apiUrl(url), { ...init, headers });
     },
     [customerToken]
   );
@@ -80,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (init.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      return fetch(url, { ...init, headers });
+      return fetch(apiUrl(url), { ...init, headers });
     },
     [adminToken]
   );
@@ -132,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const registerCustomer = useCallback(
     async (params: { fullName: string; email: string; password: string }) => {
       try {
-        const res = await fetch('/api/customer/auth/register', {
+        const res = await fetch(apiUrl('/api/customer/auth/register'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
@@ -140,8 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data, nonJson } = await safeParseJson(res);
         if (nonJson) {
           return {
-            error:
-              'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+            error: describeBackendUnreachable('Customer registration'),
           };
         }
         if (!res.ok) {
@@ -161,7 +161,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginCustomer = useCallback(
     async (params: { email: string; password: string }) => {
       try {
-        const res = await fetch('/api/customer/auth/login', {
+        const res = await fetch(apiUrl('/api/customer/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
@@ -169,8 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data, nonJson } = await safeParseJson(res);
         if (nonJson) {
           return {
-            error:
-              'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+            error: describeBackendUnreachable('Customer login'),
           };
         }
         if (!res.ok) {
@@ -197,7 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      const res = await fetch('/api/customer/auth/firebase-google', {
+      const res = await fetch(apiUrl('/api/customer/auth/firebase-google'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
@@ -205,8 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data, nonJson } = await safeParseJson(res);
       if (nonJson) {
         return {
-          error:
-            'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          error: describeBackendUnreachable('Customer Google sign-in'),
         };
       }
       if (!res.ok) {
@@ -223,7 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const verifyCustomerEmail = useCallback(async (token: string) => {
     try {
-      const res = await fetch('/api/customer/auth/verify-email', {
+      const res = await fetch(apiUrl('/api/customer/auth/verify-email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
@@ -291,7 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginAdmin = useCallback(
     async (params: { email: string; password: string }) => {
       try {
-        const res = await fetch('/api/admin/auth/login', {
+        const res = await fetch(apiUrl('/api/admin/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
@@ -299,8 +297,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data, nonJson } = await safeParseJson(res);
         if (nonJson) {
           return {
-            error:
-              'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+            error: describeBackendUnreachable('Owner portal'),
           };
         }
         if (!res.ok) {
@@ -326,7 +323,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      const res = await fetch('/api/admin/auth/firebase-google', {
+      const res = await fetch(apiUrl('/api/admin/auth/firebase-google'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
@@ -334,8 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data, nonJson } = await safeParseJson(res);
       if (nonJson) {
         return {
-          error:
-            'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          error: describeBackendUnreachable('Owner portal'),
         };
       }
       if (!res.ok) {
@@ -358,7 +354,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string;
     }) => {
       try {
-        const res = await fetch('/api/admin/auth/claim', {
+        const res = await fetch(apiUrl('/api/admin/auth/claim'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
@@ -366,8 +362,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data, nonJson } = await safeParseJson(res);
         if (nonJson) {
           return {
-            error:
-              'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+            error: describeBackendUnreachable('Owner portal'),
           };
         }
         if (!res.ok) {
