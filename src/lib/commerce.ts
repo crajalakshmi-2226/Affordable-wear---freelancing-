@@ -412,6 +412,14 @@ export function isValidImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (
+    /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(
+      trimmed
+    ) &&
+    trimmed.length <= 4_500_000
+  ) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';

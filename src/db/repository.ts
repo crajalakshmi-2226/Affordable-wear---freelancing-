@@ -51,7 +51,232 @@ const INITIAL_CATEGORIES: Array<{
   { name: 'Trending Collections', gender: 'UNISEX', sortOrder: 13 },
 ];
 
+let schemaPromise: Promise<void> | null = null;
 let seedPromise: Promise<void> | null = null;
+
+export async function ensureDatabaseSchema(): Promise<void> {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      try {
+        const check = await db.execute(sql`
+          SELECT
+            to_regclass('public.admin_accounts') AS admin_tbl,
+            to_regclass('public.customers') AS cust_tbl,
+            to_regclass('public.categories') AS cat_tbl,
+            to_regclass('public.products') AS prod_tbl,
+            to_regclass('public.combos') AS combo_tbl,
+            to_regclass('public.delivery_rates') AS rate_tbl,
+            to_regclass('public.banners') AS banner_tbl,
+            to_regclass('public.product_reviews') AS rev_tbl,
+            to_regclass('public.coupons') AS coupon_tbl,
+            to_regclass('public.store_settings') AS settings_tbl,
+            to_regclass('public.wishlist_items') AS wish_tbl,
+            to_regclass('public.orders') AS order_tbl,
+            to_regclass('public.order_items') AS order_item_tbl
+        `);
+        const row = (check.rows?.[0] ?? {}) as Record<string, unknown>;
+        const allExist = Object.values(row).every((val) => val !== null);
+        if (allExist) return;
+
+        await db.execute(sql`
+          CREATE TABLE IF NOT EXISTS admin_accounts (
+            id serial PRIMARY KEY,
+            email text NOT NULL UNIQUE,
+            password_hash text NOT NULL,
+            display_name text NOT NULL,
+            role text NOT NULL DEFAULT 'ADMIN',
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS customers (
+            id serial PRIMARY KEY,
+            email text NOT NULL UNIQUE,
+            full_name text NOT NULL,
+            phone text NOT NULL DEFAULT '',
+            saved_addresses jsonb NOT NULL DEFAULT '[]'::jsonb,
+            password_hash text,
+            firebase_uid text UNIQUE,
+            email_verified boolean NOT NULL DEFAULT false,
+            verification_token_hash text,
+            verification_expires_at timestamp,
+            role text NOT NULL DEFAULT 'customer',
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS categories (
+            id serial PRIMARY KEY,
+            name text NOT NULL,
+            slug text NOT NULL UNIQUE,
+            gender text NOT NULL,
+            parent_id integer,
+            image_url text NOT NULL DEFAULT '',
+            sort_order integer NOT NULL DEFAULT 0,
+            is_active boolean NOT NULL DEFAULT true,
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS products (
+            id serial PRIMARY KEY,
+            sku text NOT NULL UNIQUE,
+            name text NOT NULL,
+            slug text NOT NULL UNIQUE,
+            gender text NOT NULL,
+            category_id integer REFERENCES categories(id) ON DELETE SET NULL,
+            category text NOT NULL,
+            description text NOT NULL,
+            fabric_info text NOT NULL DEFAULT '',
+            stitching_details text NOT NULL DEFAULT '',
+            price_cents integer NOT NULL,
+            selling_price_inr integer NOT NULL,
+            original_price_inr integer NOT NULL,
+            discount_percent integer NOT NULL DEFAULT 0,
+            sizes jsonb NOT NULL,
+            colors jsonb NOT NULL,
+            color_options jsonb NOT NULL DEFAULT '[]'::jsonb,
+            images jsonb NOT NULL DEFAULT '[]'::jsonb,
+            stock_count integer NOT NULL DEFAULT 0,
+            is_new_arrival boolean NOT NULL DEFAULT true,
+            is_best_seller boolean NOT NULL DEFAULT false,
+            is_trending boolean NOT NULL DEFAULT false,
+            is_todays_offer boolean NOT NULL DEFAULT false,
+            is_best_deal boolean NOT NULL DEFAULT false,
+            is_special_discount boolean NOT NULL DEFAULT false,
+            offer_label text NOT NULL DEFAULT '',
+            offer_expires_at timestamp,
+            is_active boolean NOT NULL DEFAULT true,
+            image_url text NOT NULL,
+            created_at timestamp NOT NULL DEFAULT now(),
+            updated_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS combos (
+            id serial PRIMARY KEY,
+            name text NOT NULL,
+            slug text NOT NULL UNIQUE,
+            description text NOT NULL,
+            image_url text NOT NULL,
+            items jsonb NOT NULL DEFAULT '[]'::jsonb,
+            individual_total_inr integer NOT NULL,
+            combo_price_inr integer NOT NULL,
+            savings_inr integer NOT NULL DEFAULT 0,
+            discount_percent integer NOT NULL DEFAULT 0,
+            sizes jsonb NOT NULL DEFAULT '[]'::jsonb,
+            colors jsonb NOT NULL DEFAULT '[]'::jsonb,
+            stock_count integer NOT NULL DEFAULT 10,
+            is_active boolean NOT NULL DEFAULT true,
+            created_at timestamp NOT NULL DEFAULT now(),
+            updated_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS delivery_rates (
+            id serial PRIMARY KEY,
+            state_name text NOT NULL UNIQUE,
+            charge_inr integer NOT NULL,
+            is_default_other boolean NOT NULL DEFAULT false,
+            is_active boolean NOT NULL DEFAULT true,
+            updated_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS banners (
+            id serial PRIMARY KEY,
+            title text NOT NULL,
+            subtitle text NOT NULL DEFAULT '',
+            badge_text text NOT NULL DEFAULT '',
+            cta_label text NOT NULL DEFAULT 'Shop Now',
+            cta_route text NOT NULL DEFAULT '/collections',
+            image_url text NOT NULL,
+            placement text NOT NULL DEFAULT 'HERO',
+            sort_order integer NOT NULL DEFAULT 0,
+            is_active boolean NOT NULL DEFAULT true,
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS product_reviews (
+            id serial PRIMARY KEY,
+            product_id integer NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            customer_id integer REFERENCES customers(id) ON DELETE SET NULL,
+            author_name text NOT NULL,
+            rating integer NOT NULL,
+            comment text NOT NULL,
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS coupons (
+            id serial PRIMARY KEY,
+            code text NOT NULL UNIQUE,
+            discount_percent integer NOT NULL,
+            min_order_inr integer NOT NULL DEFAULT 0,
+            description text NOT NULL DEFAULT '',
+            expires_at timestamp,
+            is_active boolean NOT NULL DEFAULT true,
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS store_settings (
+            id serial PRIMARY KEY,
+            announcement_text text NOT NULL,
+            cod_enabled boolean NOT NULL DEFAULT false,
+            free_shipping_threshold_inr integer NOT NULL DEFAULT 999999,
+            delivery_charge_inr integer NOT NULL DEFAULT 80,
+            store_phone text NOT NULL DEFAULT '+91 63694 53634',
+            whatsapp_number text NOT NULL DEFAULT '916369453634',
+            business_email text NOT NULL DEFAULT 'awtenkasi@gmail.com',
+            instagram_url text NOT NULL DEFAULT 'https://www.instagram.com/affordable_wear.s/',
+            store_address text NOT NULL DEFAULT 'Affordable Wears, 4/36, South St, Kuthukalvalasai, Tenkasi, Tamil Nadu 627803',
+            upi_id text NOT NULL DEFAULT 'awtenkasi@okicici',
+            upi_payee_name text NOT NULL DEFAULT 'Affordable Wear',
+            store_hours text NOT NULL DEFAULT 'Mon – Sun: 9:30 AM – 9:30 PM',
+            updated_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS wishlist_items (
+            id serial PRIMARY KEY,
+            customer_id integer NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            product_id integer NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            created_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS wishlist_customer_product_idx
+            ON wishlist_items (customer_id, product_id);
+          CREATE TABLE IF NOT EXISTS orders (
+            id serial PRIMARY KEY,
+            order_number text NOT NULL UNIQUE,
+            channel text NOT NULL DEFAULT 'ONLINE',
+            customer_id integer REFERENCES customers(id) ON DELETE SET NULL,
+            customer_email text NOT NULL,
+            customer_name text NOT NULL,
+            shipping_address text NOT NULL,
+            shipping_city text NOT NULL,
+            shipping_district text NOT NULL DEFAULT '',
+            shipping_state text NOT NULL DEFAULT 'Tamil Nadu',
+            shipping_postal_code text NOT NULL,
+            phone text NOT NULL,
+            payment_method text NOT NULL DEFAULT 'UPI',
+            payment_status text NOT NULL DEFAULT 'Payment Confirmed',
+            payment_ref text NOT NULL DEFAULT '',
+            coupon_code text NOT NULL DEFAULT '',
+            status text NOT NULL DEFAULT 'Order Placed',
+            return_reason text NOT NULL DEFAULT '',
+            subtotal_cents integer NOT NULL,
+            discount_total_cents integer NOT NULL DEFAULT 0,
+            coupon_discount_inr integer NOT NULL DEFAULT 0,
+            delivery_charge_inr integer NOT NULL DEFAULT 49,
+            total_cents integer NOT NULL,
+            created_at timestamp NOT NULL DEFAULT now(),
+            updated_at timestamp NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS order_items (
+            id serial PRIMARY KEY,
+            order_id integer NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+            product_id integer REFERENCES products(id) ON DELETE SET NULL,
+            combo_id integer REFERENCES combos(id) ON DELETE SET NULL,
+            product_name text NOT NULL,
+            product_image_url text NOT NULL,
+            selected_size text NOT NULL,
+            selected_color text NOT NULL,
+            quantity integer NOT NULL,
+            unit_price_cents integer NOT NULL,
+            discount_percent integer NOT NULL DEFAULT 0,
+            line_total_cents integer NOT NULL
+          );
+        `);
+      } catch (error) {
+        schemaPromise = null;
+        throw error;
+      }
+    })();
+  }
+  return schemaPromise;
+}
 
 export async function ensureSeededStorefront(): Promise<void> {
   if (!seedPromise) {
