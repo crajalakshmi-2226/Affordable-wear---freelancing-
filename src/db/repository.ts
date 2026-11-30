@@ -2,24 +2,30 @@ import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   adminAccounts,
+  banners,
   categories,
+  combos,
   coupons,
   customers,
+  deliveryRates,
   orderItems,
   orders,
   productReviews,
   products,
   storeSettings,
   wishlistItems,
+  type ComboItemSpec,
   type ProductColorOption,
   type ProductImageItem,
   type SavedAddress,
 } from './schema.ts';
 import {
+  calculateStateDeliveryCharge,
   computeDiscountPercent,
   OrderStatus,
   ProductGender,
   slugifyText,
+  validateUpiTransactionRef,
 } from '../lib/commerce.ts';
 
 const INITIAL_CATEGORIES: Array<{
@@ -57,14 +63,90 @@ export async function ensureSeededStorefront(): Promise<void> {
         if (Number(settingsCount) === 0) {
           await db.insert(storeSettings).values({
             announcementText:
-              'Everyday Value Live · Shirts from ₹199 · T-Shirts from ₹99 · Tracks from ₹159 · Shorts from ₹99 · Extra 10% OFF code AW10',
-            codEnabled: true,
-            freeShippingThresholdInr: 999,
-            deliveryChargeInr: 79,
+              'Everyday Value Live · Shirts from ₹199 · T-Shirts from ₹99 · Tracks from ₹159 · Shorts from ₹99 · TN Delivery ₹49 · UPI Payments',
+            codEnabled: false,
+            freeShippingThresholdInr: 999999,
+            deliveryChargeInr: 80,
             storePhone: '+91 63694 53634',
             whatsappNumber: '916369453634',
+            businessEmail: 'awtenkasi@gmail.com',
+            instagramUrl: 'https://www.instagram.com/affordable_wear.s/',
+            storeAddress:
+              'Affordable Wears, 4/36, South St, Kuthukalvalasai, Tenkasi, Tamil Nadu 627803',
+            upiId: 'awtenkasi@okicici',
+            upiPayeeName: 'Affordable Wear',
             storeHours: 'Mon – Sun: 9:30 AM – 9:30 PM',
           });
+        } else {
+          const [existing] = await db.select().from(storeSettings).limit(1);
+          const cleanAnnouncement =
+            existing?.announcementText &&
+            /aw10|extra 10% off code/i.test(existing.announcementText)
+              ? 'Everyday Value Live · Shirts from ₹199 · T-Shirts from ₹99 · Tracks from ₹159 · Shorts from ₹99 · TN Delivery ₹49 · UPI Payments'
+              : existing?.announcementText;
+          await db.update(storeSettings).set({
+            codEnabled: false,
+            ...(cleanAnnouncement
+              ? { announcementText: cleanAnnouncement }
+              : {}),
+          });
+        }
+
+        // 1B. Seed State Delivery Rates (Tamil Nadu ₹49, Other States ₹80)
+        const [{ rateCount }] = await db
+          .select({ rateCount: count() })
+          .from(deliveryRates);
+        if (Number(rateCount) === 0) {
+          await db.insert(deliveryRates).values([
+            {
+              stateName: 'Tamil Nadu',
+              chargeInr: 49,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Other States (India)',
+              chargeInr: 80,
+              isDefaultOther: true,
+              isActive: true,
+            },
+            {
+              stateName: 'Kerala',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Karnataka',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Andhra Pradesh',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Telangana',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Maharashtra',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+            {
+              stateName: 'Delhi',
+              chargeInr: 80,
+              isDefaultOther: false,
+              isActive: true,
+            },
+          ]);
         }
 
         // 2. Seed Coupons
@@ -732,6 +814,87 @@ export async function ensureSeededStorefront(): Promise<void> {
             ]);
           }
         }
+
+        // 5. Seed Initial Combo Offers
+        const [{ comboCount }] = await db
+          .select({ comboCount: count() })
+          .from(combos);
+        if (Number(comboCount) === 0) {
+          await db.insert(combos).values([
+            {
+              name: 'Weekend Zip Polo + Track Pants Combo',
+              slug: 'weekend-zip-polo-track-pants-combo',
+              description:
+                'Pair our bestselling Textured Jacquard Zip Polo with Charcoal Tapered Track Pants at exclusive bundle pricing.',
+              imageUrl: '/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg',
+              items: [
+                { name: 'Textured Jacquard Zip Polo', individualPriceInr: 699 },
+                { name: 'Charcoal Tapered Track Pants', individualPriceInr: 159 },
+              ],
+              individualTotalInr: 858,
+              comboPriceInr: 749,
+              savingsInr: 109,
+              discountPercent: 13,
+              sizes: ['S', 'M', 'L', 'XL'],
+              colors: ['Dusty Rose + Charcoal', 'Jet Black + Charcoal'],
+              stockCount: 20,
+              isActive: true,
+            },
+            {
+              name: 'Everyday 3-Piece Starter Pack (Shirt + Tee + Shorts)',
+              slug: 'everyday-3-piece-starter-pack',
+              description:
+                'Complete daily wardrobe bundle featuring our ₹199 Everyday Casual Shirt, ₹99 Quick-Dry T-Shirt, and ₹99 Cotton-Poly Shorts.',
+              imageUrl: '/assets/aistudio/IMG-20261127-WA0006_4e714b17.jpg',
+              items: [
+                { name: 'Everyday Striped Cotton Shirt', individualPriceInr: 199 },
+                { name: 'Daily Quick-Dry T-Shirt', individualPriceInr: 99 },
+                { name: 'Navy Casual Shorts', individualPriceInr: 99 },
+              ],
+              individualTotalInr: 397,
+              comboPriceInr: 349,
+              savingsInr: 48,
+              discountPercent: 12,
+              sizes: ['S', 'M', 'L', 'XL'],
+              colors: ['Sky + Sand + Navy', 'Sky + Black + Navy'],
+              stockCount: 30,
+              isActive: true,
+            },
+          ]);
+        }
+
+        // 6. Seed Initial Website Banners
+        const [{ bannerCount }] = await db
+          .select({ bannerCount: count() })
+          .from(banners);
+        if (Number(bannerCount) === 0) {
+          await db.insert(banners).values([
+            {
+              title: 'Quality Fashion. Affordable Prices.',
+              subtitle:
+                'Architectural zip polos, athletic tees, crisp shirts, track pants & combo drops direct from our Tenkasi flagship store.',
+              badgeText: 'Tenkasi Flagship & Online Store',
+              ctaLabel: 'Shop Men Collections',
+              ctaRoute: '/men',
+              imageUrl: '/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg',
+              placement: 'HERO',
+              sortOrder: 1,
+              isActive: true,
+            },
+            {
+              title: 'Bundle & Save With Combo Packs',
+              subtitle:
+                'Curated shirt, polo, tee & track combos with instant bundle savings — flat ₹49 Tamil Nadu delivery.',
+              badgeText: 'Limited Combo Offer',
+              ctaLabel: 'Explore Combos',
+              ctaRoute: '/combos',
+              imageUrl: '/assets/aistudio/IMG-20261127-WA0006_4e714b17.jpg',
+              placement: 'PROMO',
+              sortOrder: 2,
+              isActive: true,
+            },
+          ]);
+        }
       } catch (error) {
         seedPromise = null;
         console.error('Storefront seed failed:', error);
@@ -758,6 +921,19 @@ export async function getAdminByEmail(email: string) {
     .select()
     .from(adminAccounts)
     .where(eq(adminAccounts.email, email.toLowerCase().trim()))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getPrimaryAdminAccount() {
+  const rows = await db
+    .select({
+      id: adminAccounts.id,
+      email: adminAccounts.email,
+      displayName: adminAccounts.displayName,
+    })
+    .from(adminAccounts)
+    .orderBy(asc(adminAccounts.id))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -832,12 +1008,18 @@ export async function upsertGoogleCustomer(params: {
   fullName: string;
 }) {
   const normalizedEmail = params.email.toLowerCase().trim();
-  const existing = await getCustomerByEmail(normalizedEmail);
+  const byUidRows = await db
+    .select()
+    .from(customers)
+    .where(eq(customers.firebaseUid, params.firebaseUid))
+    .limit(1);
+  const existing = byUidRows[0] ?? (await getCustomerByEmail(normalizedEmail));
   if (existing) {
     const updated = await db
       .update(customers)
       .set({
         firebaseUid: params.firebaseUid,
+        email: normalizedEmail,
         emailVerified: true,
         fullName: existing.fullName || params.fullName,
       })
@@ -944,6 +1126,8 @@ export async function listCategories(activeOnly = true) {
 export async function createCategory(params: {
   name: string;
   gender: ProductGender;
+  parentId?: number | null;
+  imageUrl?: string;
   sortOrder?: number;
 }) {
   const slug = `${params.gender.toLowerCase()}-${slugifyText(params.name)}-${Date.now()
@@ -955,6 +1139,8 @@ export async function createCategory(params: {
       name: params.name.trim(),
       slug,
       gender: params.gender,
+      parentId: params.parentId ?? null,
+      imageUrl: params.imageUrl?.trim() || '',
       sortOrder: params.sortOrder ?? 50,
       isActive: true,
     })
@@ -967,6 +1153,8 @@ export async function updateCategory(
   params: Partial<{
     name: string;
     gender: ProductGender;
+    parentId: number | null;
+    imageUrl: string;
     sortOrder: number;
     isActive: boolean;
   }>
@@ -983,6 +1171,10 @@ export async function updateCategory(
     .set({
       ...(params.name !== undefined ? { name: params.name.trim() } : {}),
       ...(params.gender !== undefined ? { gender: params.gender } : {}),
+      ...(params.parentId !== undefined ? { parentId: params.parentId } : {}),
+      ...(params.imageUrl !== undefined
+        ? { imageUrl: params.imageUrl.trim() }
+        : {}),
       ...(params.sortOrder !== undefined
         ? { sortOrder: params.sortOrder }
         : {}),
@@ -991,7 +1183,6 @@ export async function updateCategory(
     .where(eq(categories.id, id))
     .returning();
 
-  // Keep product category labels synced when category is renamed
   if (params.name && params.name.trim() !== existing[0].name) {
     await db
       .update(products)
@@ -1160,6 +1351,347 @@ export async function deleteAdminProduct(id: number) {
   return deleted[0] ?? null;
 }
 
+export async function adjustProductStock(id: number, stockCount: number) {
+  const safeStock = Math.max(0, Math.round(stockCount));
+  const updated = await db
+    .update(products)
+    .set({ stockCount: safeStock, updatedAt: new Date() })
+    .where(eq(products.id, id))
+    .returning();
+  return updated[0] ?? null;
+}
+
+// --- Combos CRUD ---
+
+export async function listCombos(activeOnly = true) {
+  await ensureSeededStorefront();
+  return activeOnly
+    ? await db
+        .select()
+        .from(combos)
+        .where(eq(combos.isActive, true))
+        .orderBy(desc(combos.createdAt), desc(combos.id))
+    : await db.select().from(combos).orderBy(desc(combos.createdAt), desc(combos.id));
+}
+
+export async function createCombo(params: {
+  name: string;
+  description: string;
+  imageUrl: string;
+  items: ComboItemSpec[];
+  comboPriceInr: number;
+  sizes: string[];
+  colors: string[];
+  stockCount: number;
+  isActive?: boolean;
+}) {
+  const individualTotalInr = params.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.round(item.individualPriceInr)),
+    0
+  );
+  const comboPriceInr = Math.max(50, Math.round(params.comboPriceInr));
+  const savingsInr = Math.max(0, individualTotalInr - comboPriceInr);
+  const discountPercent = computeDiscountPercent(individualTotalInr, comboPriceInr);
+  const slug = `${slugifyText(params.name)}-${Date.now().toString(36).slice(-4)}`;
+
+  const inserted = await db
+    .insert(combos)
+    .values({
+      name: params.name.trim(),
+      slug,
+      description: params.description.trim(),
+      imageUrl: params.imageUrl.trim(),
+      items: params.items,
+      individualTotalInr,
+      comboPriceInr,
+      savingsInr,
+      discountPercent,
+      sizes: params.sizes,
+      colors: params.colors,
+      stockCount: Math.max(0, Math.round(params.stockCount)),
+      isActive: params.isActive ?? true,
+    })
+    .returning();
+  return inserted[0];
+}
+
+export async function updateCombo(
+  id: number,
+  params: Partial<{
+    name: string;
+    description: string;
+    imageUrl: string;
+    items: ComboItemSpec[];
+    comboPriceInr: number;
+    sizes: string[];
+    colors: string[];
+    stockCount: number;
+    isActive: boolean;
+  }>
+) {
+  const rows = await db.select().from(combos).where(eq(combos.id, id)).limit(1);
+  if (!rows[0]) return null;
+  const existing = rows[0];
+  const nextItems = params.items ?? existing.items;
+  const individualTotalInr = nextItems.reduce(
+    (sum, item) => sum + Math.max(0, Math.round(item.individualPriceInr)),
+    0
+  );
+  const comboPriceInr = Math.max(
+    50,
+    Math.round(params.comboPriceInr ?? existing.comboPriceInr)
+  );
+  const savingsInr = Math.max(0, individualTotalInr - comboPriceInr);
+  const discountPercent = computeDiscountPercent(individualTotalInr, comboPriceInr);
+
+  const updated = await db
+    .update(combos)
+    .set({
+      ...(params.name !== undefined ? { name: params.name.trim() } : {}),
+      ...(params.description !== undefined
+        ? { description: params.description.trim() }
+        : {}),
+      ...(params.imageUrl !== undefined
+        ? { imageUrl: params.imageUrl.trim() }
+        : {}),
+      items: nextItems,
+      individualTotalInr,
+      comboPriceInr,
+      savingsInr,
+      discountPercent,
+      ...(params.sizes !== undefined ? { sizes: params.sizes } : {}),
+      ...(params.colors !== undefined ? { colors: params.colors } : {}),
+      ...(params.stockCount !== undefined
+        ? { stockCount: Math.max(0, Math.round(params.stockCount)) }
+        : {}),
+      ...(params.isActive !== undefined ? { isActive: params.isActive } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(combos.id, id))
+    .returning();
+  return updated[0] ?? null;
+}
+
+export async function deleteCombo(id: number) {
+  const deleted = await db
+    .delete(combos)
+    .where(eq(combos.id, id))
+    .returning();
+  return deleted[0] ?? null;
+}
+
+// --- Delivery Rates CRUD ---
+
+export async function listDeliveryRates(activeOnly = false) {
+  await ensureSeededStorefront();
+  return activeOnly
+    ? await db
+        .select()
+        .from(deliveryRates)
+        .where(eq(deliveryRates.isActive, true))
+        .orderBy(asc(deliveryRates.chargeInr), asc(deliveryRates.stateName))
+    : await db
+        .select()
+        .from(deliveryRates)
+        .orderBy(asc(deliveryRates.chargeInr), asc(deliveryRates.stateName));
+}
+
+export async function upsertDeliveryRate(params: {
+  stateName: string;
+  chargeInr: number;
+  isDefaultOther?: boolean;
+  isActive?: boolean;
+}) {
+  const stateName = params.stateName.trim();
+  const chargeInr = Math.max(0, Math.round(params.chargeInr));
+  const existing = await db
+    .select()
+    .from(deliveryRates)
+    .where(eq(deliveryRates.stateName, stateName))
+    .limit(1);
+  if (existing[0]) {
+    const updated = await db
+      .update(deliveryRates)
+      .set({
+        chargeInr,
+        isDefaultOther: params.isDefaultOther ?? existing[0].isDefaultOther,
+        isActive: params.isActive ?? existing[0].isActive,
+        updatedAt: new Date(),
+      })
+      .where(eq(deliveryRates.id, existing[0].id))
+      .returning();
+    return updated[0];
+  }
+  const inserted = await db
+    .insert(deliveryRates)
+    .values({
+      stateName,
+      chargeInr,
+      isDefaultOther: Boolean(params.isDefaultOther),
+      isActive: params.isActive ?? true,
+    })
+    .returning();
+  return inserted[0];
+}
+
+export async function updateDeliveryRateById(
+  id: number,
+  params: Partial<{ chargeInr: number; isActive: boolean; stateName: string }>
+) {
+  const updated = await db
+    .update(deliveryRates)
+    .set({
+      ...(params.stateName !== undefined
+        ? { stateName: params.stateName.trim() }
+        : {}),
+      ...(params.chargeInr !== undefined
+        ? { chargeInr: Math.max(0, Math.round(params.chargeInr)) }
+        : {}),
+      ...(params.isActive !== undefined ? { isActive: params.isActive } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(deliveryRates.id, id))
+    .returning();
+  return updated[0] ?? null;
+}
+
+export async function deleteDeliveryRate(id: number) {
+  const deleted = await db
+    .delete(deliveryRates)
+    .where(eq(deliveryRates.id, id))
+    .returning();
+  return deleted[0] ?? null;
+}
+
+// --- Website Banners CRUD ---
+
+export async function listBanners(activeOnly = true) {
+  await ensureSeededStorefront();
+  return activeOnly
+    ? await db
+        .select()
+        .from(banners)
+        .where(eq(banners.isActive, true))
+        .orderBy(asc(banners.sortOrder), asc(banners.id))
+    : await db
+        .select()
+        .from(banners)
+        .orderBy(asc(banners.sortOrder), asc(banners.id));
+}
+
+export async function createBanner(params: {
+  title: string;
+  subtitle?: string;
+  badgeText?: string;
+  ctaLabel?: string;
+  ctaRoute?: string;
+  imageUrl: string;
+  placement?: 'HERO' | 'PROMO';
+  sortOrder?: number;
+}) {
+  const inserted = await db
+    .insert(banners)
+    .values({
+      title: params.title.trim(),
+      subtitle: params.subtitle?.trim() || '',
+      badgeText: params.badgeText?.trim() || '',
+      ctaLabel: params.ctaLabel?.trim() || 'Shop Now',
+      ctaRoute: params.ctaRoute?.trim() || '/collections',
+      imageUrl: params.imageUrl.trim(),
+      placement: params.placement === 'PROMO' ? 'PROMO' : 'HERO',
+      sortOrder: params.sortOrder ?? 10,
+      isActive: true,
+    })
+    .returning();
+  return inserted[0];
+}
+
+export async function updateBanner(
+  id: number,
+  params: Partial<{
+    title: string;
+    subtitle: string;
+    badgeText: string;
+    ctaLabel: string;
+    ctaRoute: string;
+    imageUrl: string;
+    placement: 'HERO' | 'PROMO';
+    sortOrder: number;
+    isActive: boolean;
+  }>
+) {
+  const updated = await db
+    .update(banners)
+    .set({
+      ...(params.title !== undefined ? { title: params.title.trim() } : {}),
+      ...(params.subtitle !== undefined
+        ? { subtitle: params.subtitle.trim() }
+        : {}),
+      ...(params.badgeText !== undefined
+        ? { badgeText: params.badgeText.trim() }
+        : {}),
+      ...(params.ctaLabel !== undefined
+        ? { ctaLabel: params.ctaLabel.trim() }
+        : {}),
+      ...(params.ctaRoute !== undefined
+        ? { ctaRoute: params.ctaRoute.trim() }
+        : {}),
+      ...(params.imageUrl !== undefined
+        ? { imageUrl: params.imageUrl.trim() }
+        : {}),
+      ...(params.placement !== undefined
+        ? { placement: params.placement }
+        : {}),
+      ...(params.sortOrder !== undefined
+        ? { sortOrder: params.sortOrder }
+        : {}),
+      ...(params.isActive !== undefined ? { isActive: params.isActive } : {}),
+    })
+    .where(eq(banners.id, id))
+    .returning();
+  return updated[0] ?? null;
+}
+
+export async function deleteBanner(id: number) {
+  const deleted = await db
+    .delete(banners)
+    .where(eq(banners.id, id))
+    .returning();
+  return deleted[0] ?? null;
+}
+
+// --- Admin Customers Summary ---
+
+export async function listAdminCustomersWithStats() {
+  const [allCustomers, allOrders] = await Promise.all([
+    db.select().from(customers).orderBy(desc(customers.createdAt)),
+    db.select().from(orders),
+  ]);
+
+  const statsMap = new Map<number, { count: number; totalSpent: number }>();
+  for (const ord of allOrders) {
+    if (!ord.customerId || ord.status === 'Cancelled') continue;
+    const prev = statsMap.get(ord.customerId) ?? { count: 0, totalSpent: 0 };
+    prev.count += 1;
+    prev.totalSpent += ord.totalCents;
+    statsMap.set(ord.customerId, prev);
+  }
+
+  return allCustomers.map((c) => {
+    const stats = statsMap.get(c.id) ?? { count: 0, totalSpent: 0 };
+    return {
+      id: c.id,
+      email: c.email,
+      fullName: c.fullName,
+      phone: c.phone,
+      emailVerified: c.emailVerified,
+      ordersCount: stats.count,
+      totalSpentInr: stats.totalSpent,
+      createdAt: c.createdAt.toISOString(),
+    };
+  });
+}
+
 // --- Coupons & Store Settings ---
 
 export async function getStoreSettings() {
@@ -1170,11 +1702,13 @@ export async function getStoreSettings() {
 
 export async function updateStoreSettings(params: {
   announcementText?: string;
-  codEnabled?: boolean;
-  freeShippingThresholdInr?: number;
-  deliveryChargeInr?: number;
   storePhone?: string;
   whatsappNumber?: string;
+  businessEmail?: string;
+  instagramUrl?: string;
+  storeAddress?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   storeHours?: string;
 }) {
   const current = await getStoreSettings();
@@ -1182,6 +1716,7 @@ export async function updateStoreSettings(params: {
     .update(storeSettings)
     .set({
       ...params,
+      codEnabled: false,
       updatedAt: new Date(),
     })
     .where(eq(storeSettings.id, current.id))
@@ -1317,7 +1852,110 @@ export async function removeCustomerWishlistItem(
     );
 }
 
-// --- Orders (Online Checkout + Offline Tenkasi Store POS) ---
+// --- Orders (UPI-ONLY Online Checkout + Offline Tenkasi Store POS) ---
+
+export async function calculateOrderQuote(params: {
+  shippingState: string;
+  couponCode?: string;
+  items: Array<{
+    itemType?: 'PRODUCT' | 'COMBO';
+    productId?: number | null;
+    comboId?: number | null;
+    selectedSize: string;
+    selectedColor: string;
+    quantity: number;
+  }>;
+}) {
+  const rates = await listDeliveryRates(true);
+  const prodIds = Array.from(
+    new Set(
+      params.items
+        .filter((i) => (i.itemType ?? 'PRODUCT') === 'PRODUCT' && i.productId)
+        .map((i) => Number(i.productId))
+    )
+  );
+  const comboIds = Array.from(
+    new Set(
+      params.items
+        .filter((i) => i.itemType === 'COMBO' && i.comboId)
+        .map((i) => Number(i.comboId))
+    )
+  );
+
+  const [dbProducts, dbCombos] = await Promise.all([
+    prodIds.length > 0
+      ? db
+          .select()
+          .from(products)
+          .where(and(inArray(products.id, prodIds), eq(products.isActive, true)))
+      : Promise.resolve([]),
+    comboIds.length > 0
+      ? db
+          .select()
+          .from(combos)
+          .where(and(inArray(combos.id, comboIds), eq(combos.isActive, true)))
+      : Promise.resolve([]),
+  ]);
+
+  const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+  const comboMap = new Map(dbCombos.map((c) => [c.id, c]));
+
+  let mrpTotalInr = 0;
+  let sellingSubtotalInr = 0;
+
+  for (const item of params.items) {
+    if (item.itemType === 'COMBO' && item.comboId) {
+      const combo = comboMap.get(item.comboId);
+      if (!combo) {
+        throw new Error('ORDER_VALIDATION:Selected combo pack is unavailable.');
+      }
+      mrpTotalInr += combo.individualTotalInr * item.quantity;
+      sellingSubtotalInr += combo.comboPriceInr * item.quantity;
+    } else if (item.productId) {
+      const product = productMap.get(item.productId);
+      if (!product) {
+        throw new Error('ORDER_VALIDATION:Selected product is unavailable.');
+      }
+      mrpTotalInr += product.originalPriceInr * item.quantity;
+      sellingSubtotalInr += product.sellingPriceInr * item.quantity;
+    } else {
+      throw new Error('ORDER_VALIDATION:Invalid cart item.');
+    }
+  }
+
+  let couponDiscountInr = 0;
+  let appliedCoupon = '';
+  if (params.couponCode && params.couponCode.trim()) {
+    const validation = await validateCouponByCode(
+      params.couponCode,
+      sellingSubtotalInr
+    );
+    if (!validation.valid) {
+      throw new Error(`ORDER_VALIDATION:${validation.error}`);
+    }
+    appliedCoupon = validation.coupon.code;
+    couponDiscountInr = Math.round(
+      (sellingSubtotalInr * validation.coupon.discountPercent) / 100
+    );
+  }
+
+  const afterCoupon = Math.max(0, sellingSubtotalInr - couponDiscountInr);
+  const deliveryChargeInr = calculateStateDeliveryCharge(
+    params.shippingState,
+    rates
+  );
+  const totalInr = afterCoupon + deliveryChargeInr;
+
+  return {
+    mrpTotalInr,
+    sellingSubtotalInr,
+    couponDiscountInr,
+    appliedCoupon,
+    deliveryChargeInr,
+    totalInr,
+    productSavingsInr: Math.max(0, mrpTotalInr - sellingSubtotalInr),
+  };
+}
 
 export async function createCustomerOrder(params: {
   customerId: number;
@@ -1325,45 +1963,91 @@ export async function createCustomerOrder(params: {
   customerName: string;
   shippingAddress: string;
   shippingCity: string;
+  shippingDistrict: string;
+  shippingState: string;
   shippingPostalCode: string;
   phone: string;
-  paymentMethod: 'UPI' | 'RAZORPAY' | 'COD';
-  paymentRef?: string;
+  paymentMethod: 'UPI';
+  paymentRef: string;
+  expectedTotalInr?: number;
   couponCode?: string;
   items: Array<{
-    productId: number;
+    itemType?: 'PRODUCT' | 'COMBO';
+    productId?: number | null;
+    comboId?: number | null;
     selectedSize: string;
     selectedColor: string;
     quantity: number;
   }>;
 }) {
-  const settings = await getStoreSettings();
-  if (params.paymentMethod === 'COD' && !settings.codEnabled) {
+  if (params.paymentMethod !== 'UPI') {
     throw new Error(
-      'ORDER_VALIDATION:Cash on Delivery is currently disabled by the store.'
+      'ORDER_VALIDATION:Only verified UPI payments are accepted for online orders.'
     );
   }
 
+  const utrValidation = validateUpiTransactionRef(params.paymentRef);
+  if (!utrValidation.valid) {
+    throw new Error(`ORDER_VALIDATION:${utrValidation.error}`);
+  }
+
+  const activeRates = await listDeliveryRates(true);
+
   return await db.transaction(async (tx) => {
-    const productIds = Array.from(new Set(params.items.map((i) => i.productId)));
-    const dbProducts = await tx
-      .select()
-      .from(products)
-      .where(and(inArray(products.id, productIds), eq(products.isActive, true)));
+    const prodIds = Array.from(
+      new Set(
+        params.items
+          .filter((i) => (i.itemType ?? 'PRODUCT') === 'PRODUCT' && i.productId)
+          .map((i) => Number(i.productId))
+      )
+    );
+    const comboIds = Array.from(
+      new Set(
+        params.items
+          .filter((i) => i.itemType === 'COMBO' && i.comboId)
+          .map((i) => Number(i.comboId))
+      )
+    );
+
+    const [dbProducts, dbCombos] = await Promise.all([
+      prodIds.length > 0
+        ? tx
+            .select()
+            .from(products)
+            .where(and(inArray(products.id, prodIds), eq(products.isActive, true)))
+        : Promise.resolve([]),
+      comboIds.length > 0
+        ? tx
+            .select()
+            .from(combos)
+            .where(and(inArray(combos.id, comboIds), eq(combos.isActive, true)))
+        : Promise.resolve([]),
+    ]);
+
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+    const comboMap = new Map(dbCombos.map((c) => [c.id, c]));
 
     const qtyByProduct = new Map<number, number>();
+    const qtyByCombo = new Map<number, number>();
     for (const item of params.items) {
-      qtyByProduct.set(
-        item.productId,
-        (qtyByProduct.get(item.productId) ?? 0) + item.quantity
-      );
+      if (item.itemType === 'COMBO' && item.comboId) {
+        qtyByCombo.set(
+          item.comboId,
+          (qtyByCombo.get(item.comboId) ?? 0) + item.quantity
+        );
+      } else if (item.productId) {
+        qtyByProduct.set(
+          item.productId,
+          (qtyByProduct.get(item.productId) ?? 0) + item.quantity
+        );
+      }
     }
 
     let mrpTotalInr = 0;
     let sellingSubtotalInr = 0;
     const preparedItems: Array<{
-      productId: number;
+      productId: number | null;
+      comboId: number | null;
       productName: string;
       productImageUrl: string;
       selectedSize: string;
@@ -1375,50 +2059,82 @@ export async function createCustomerOrder(params: {
     }> = [];
 
     for (const reqItem of params.items) {
-      const product = productMap.get(reqItem.productId);
-      if (!product) {
-        throw new Error('ORDER_VALIDATION:Selected product is unavailable.');
-      }
-      if (!product.sizes.includes(reqItem.selectedSize)) {
-        throw new Error(
-          `ORDER_VALIDATION:Size ${reqItem.selectedSize} is unavailable for ${product.name}.`
-        );
-      }
-      if (!product.colors.includes(reqItem.selectedColor)) {
-        throw new Error(
-          `ORDER_VALIDATION:Colour ${reqItem.selectedColor} is unavailable for ${product.name}.`
-        );
-      }
-      const needed = qtyByProduct.get(product.id) ?? 0;
-      if (product.stockCount < needed) {
-        throw new Error(
-          product.stockCount === 0
-            ? `ORDER_VALIDATION:${product.name} is Out of Stock.`
-            : `ORDER_VALIDATION:Only ${product.stockCount} left in stock for ${product.name}.`
-        );
-      }
+      if (reqItem.itemType === 'COMBO' && reqItem.comboId) {
+        const combo = comboMap.get(reqItem.comboId);
+        if (!combo) {
+          throw new Error('ORDER_VALIDATION:Selected combo pack is unavailable.');
+        }
+        const needed = qtyByCombo.get(combo.id) ?? 0;
+        if (combo.stockCount < needed) {
+          throw new Error(
+            combo.stockCount === 0
+              ? `ORDER_VALIDATION:${combo.name} is Out of Stock.`
+              : `ORDER_VALIDATION:Only ${combo.stockCount} left in stock for ${combo.name}.`
+          );
+        }
 
-      mrpTotalInr += product.originalPriceInr * reqItem.quantity;
-      const lineTotal = product.sellingPriceInr * reqItem.quantity;
-      sellingSubtotalInr += lineTotal;
+        mrpTotalInr += combo.individualTotalInr * reqItem.quantity;
+        const lineTotal = combo.comboPriceInr * reqItem.quantity;
+        sellingSubtotalInr += lineTotal;
 
-      preparedItems.push({
-        productId: product.id,
-        productName: product.name,
-        productImageUrl: product.imageUrl,
-        selectedSize: reqItem.selectedSize,
-        selectedColor: reqItem.selectedColor,
-        quantity: reqItem.quantity,
-        unitPriceCents: product.sellingPriceInr,
-        discountPercent: computeDiscountPercent(
-          product.originalPriceInr,
-          product.sellingPriceInr
-        ),
-        lineTotalCents: lineTotal,
-      });
+        preparedItems.push({
+          productId: null,
+          comboId: combo.id,
+          productName: `[COMBO] ${combo.name}`,
+          productImageUrl: combo.imageUrl,
+          selectedSize: reqItem.selectedSize,
+          selectedColor: reqItem.selectedColor,
+          quantity: reqItem.quantity,
+          unitPriceCents: combo.comboPriceInr,
+          discountPercent: combo.discountPercent,
+          lineTotalCents: lineTotal,
+        });
+      } else if (reqItem.productId) {
+        const product = productMap.get(reqItem.productId);
+        if (!product) {
+          throw new Error('ORDER_VALIDATION:Selected product is unavailable.');
+        }
+        if (!product.sizes.includes(reqItem.selectedSize)) {
+          throw new Error(
+            `ORDER_VALIDATION:Size ${reqItem.selectedSize} is unavailable for ${product.name}.`
+          );
+        }
+        if (!product.colors.includes(reqItem.selectedColor)) {
+          throw new Error(
+            `ORDER_VALIDATION:Colour ${reqItem.selectedColor} is unavailable for ${product.name}.`
+          );
+        }
+        const needed = qtyByProduct.get(product.id) ?? 0;
+        if (product.stockCount < needed) {
+          throw new Error(
+            product.stockCount === 0
+              ? `ORDER_VALIDATION:${product.name} is Out of Stock.`
+              : `ORDER_VALIDATION:Only ${product.stockCount} left in stock for ${product.name}.`
+          );
+        }
+
+        mrpTotalInr += product.originalPriceInr * reqItem.quantity;
+        const lineTotal = product.sellingPriceInr * reqItem.quantity;
+        sellingSubtotalInr += lineTotal;
+
+        preparedItems.push({
+          productId: product.id,
+          comboId: null,
+          productName: product.name,
+          productImageUrl: product.imageUrl,
+          selectedSize: reqItem.selectedSize,
+          selectedColor: reqItem.selectedColor,
+          quantity: reqItem.quantity,
+          unitPriceCents: product.sellingPriceInr,
+          discountPercent: computeDiscountPercent(
+            product.originalPriceInr,
+            product.sellingPriceInr
+          ),
+          lineTotalCents: lineTotal,
+        });
+      }
     }
 
-    // Apply coupon if provided
     let couponDiscountInr = 0;
     let appliedCoupon = '';
     if (params.couponCode && params.couponCode.trim()) {
@@ -1436,14 +2152,23 @@ export async function createCustomerOrder(params: {
     }
 
     const afterCoupon = Math.max(0, sellingSubtotalInr - couponDiscountInr);
-    const deliveryChargeInr =
-      afterCoupon >= settings.freeShippingThresholdInr
-        ? 0
-        : settings.deliveryChargeInr;
+    const deliveryChargeInr = calculateStateDeliveryCharge(
+      params.shippingState,
+      activeRates
+    );
     const totalInr = afterCoupon + deliveryChargeInr;
     const productSavingsInr = Math.max(0, mrpTotalInr - sellingSubtotalInr);
 
-    // Atomic inventory deduction
+    if (
+      params.expectedTotalInr !== undefined &&
+      Math.round(params.expectedTotalInr) !== totalInr
+    ) {
+      throw new Error(
+        `ORDER_VALIDATION:UPI payment amount mismatch. Expected ₹${totalInr} including ₹${deliveryChargeInr} delivery for ${params.shippingState}.`
+      );
+    }
+
+    // Atomic inventory deduction for products
     for (const [prodId, qty] of qtyByProduct.entries()) {
       const updated = await tx
         .update(products)
@@ -1462,16 +2187,26 @@ export async function createCustomerOrder(params: {
       }
     }
 
+    // Atomic inventory deduction for combos
+    for (const [cmbId, qty] of qtyByCombo.entries()) {
+      const updated = await tx
+        .update(combos)
+        .set({
+          stockCount: sql`${combos.stockCount} - ${qty}`,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(combos.id, cmbId), sql`${combos.stockCount} >= ${qty}`))
+        .returning();
+      if (updated.length === 0) {
+        throw new Error(
+          'ORDER_VALIDATION:Combo stock changed during checkout. Please review your cart.'
+        );
+      }
+    }
+
     const orderNumber = `AW-${new Date().getFullYear()}-${Math.floor(
       100000 + Math.random() * 900000
     )}`;
-
-    const paymentStatus =
-      params.paymentMethod === 'COD'
-        ? 'Pending (COD)'
-        : params.paymentRef
-          ? 'Paid'
-          : 'Awaiting Confirmation';
 
     const [createdOrder] = await tx
       .insert(orders)
@@ -1483,13 +2218,15 @@ export async function createCustomerOrder(params: {
         customerName: params.customerName,
         shippingAddress: params.shippingAddress,
         shippingCity: params.shippingCity,
+        shippingDistrict: params.shippingDistrict,
+        shippingState: params.shippingState,
         shippingPostalCode: params.shippingPostalCode,
         phone: params.phone,
-        paymentMethod: params.paymentMethod,
-        paymentStatus,
-        paymentRef: params.paymentRef?.trim() || '',
+        paymentMethod: 'UPI',
+        paymentStatus: 'Payment Confirmed',
+        paymentRef: utrValidation.normalized,
         couponCode: appliedCoupon,
-        status: params.paymentMethod === 'COD' ? 'Pending' : 'Confirmed',
+        status: 'Order Placed',
         subtotalCents: mrpTotalInr,
         discountTotalCents: productSavingsInr,
         couponDiscountInr,
@@ -1663,6 +2400,22 @@ export async function getCustomerOrderById(
     .select()
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId));
+  return { ...rows[0], items };
+}
+
+export async function findOrderForTracking(orderCode: string) {
+  const normalized = orderCode.trim().toUpperCase();
+  if (!normalized) return null;
+  const rows = await db
+    .select()
+    .from(orders)
+    .where(sql`upper(${orders.orderNumber}) = ${normalized}`)
+    .limit(1);
+  if (!rows[0]) return null;
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, rows[0].id));
   return { ...rows[0], items };
 }
 

@@ -1,8 +1,9 @@
-export const ORDER_STATUSES = [
-  'Pending',
-  'Confirmed',
-  'Packed',
+export const PRIMARY_ORDER_STATUSES = [
+  'Order Placed',
+  'Payment Confirmed',
+  'Processing',
   'Shipped',
+  'Out for Delivery',
   'Delivered',
   'Cancelled',
   'Return Requested',
@@ -10,13 +11,62 @@ export const ORDER_STATUSES = [
   'Returned',
 ] as const;
 
+export const ORDER_STATUSES = [
+  ...PRIMARY_ORDER_STATUSES,
+  'Pending',
+  'Confirmed',
+  'Packed',
+] as const;
+
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const PAYMENT_METHODS = ['UPI', 'RAZORPAY', 'COD'] as const;
+export const PAYMENT_METHODS = ['UPI'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const GENDERS = ['MEN', 'UNISEX'] as const;
 export type ProductGender = (typeof GENDERS)[number];
+
+export const OFFICIAL_LOGO_URL =
+  '/assets/aistudio/IMG-20261130-WA0001_00d5b94d.jpg';
+
+export const INDIAN_STATES = [
+  'Tamil Nadu',
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry',
+] as const;
 
 export interface ProductColorOption {
   name: string;
@@ -34,6 +84,8 @@ export interface CategoryRecord {
   name: string;
   slug: string;
   gender: ProductGender;
+  parentId: number | null;
+  imageUrl: string;
   sortOrder: number;
   isActive: boolean;
 }
@@ -72,8 +124,56 @@ export interface ProductRecord {
   updatedAt?: string | Date;
 }
 
+export interface ComboItemSpec {
+  productId?: number | null;
+  name: string;
+  individualPriceInr: number;
+}
+
+export interface ComboRecord {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  imageUrl: string;
+  items: ComboItemSpec[];
+  individualTotalInr: number;
+  comboPriceInr: number;
+  savingsInr: number;
+  discountPercent: number;
+  sizes: string[];
+  colors: string[];
+  stockCount: number;
+  isActive: boolean;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
+}
+
+export interface DeliveryRateRecord {
+  id: number;
+  stateName: string;
+  chargeInr: number;
+  isDefaultOther: boolean;
+  isActive: boolean;
+}
+
+export interface BannerRecord {
+  id: number;
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  ctaLabel: string;
+  ctaRoute: string;
+  imageUrl: string;
+  placement: 'HERO' | 'PROMO';
+  sortOrder: number;
+  isActive: boolean;
+}
+
 export interface CartItem {
-  productId: number;
+  itemType: 'PRODUCT' | 'COMBO';
+  productId: number | null;
+  comboId: number | null;
   sku: string;
   name: string;
   imageUrl: string;
@@ -98,6 +198,41 @@ export function computeDiscountPercent(
   );
 }
 
+/**
+ * State-based flat delivery charge logic:
+ * - Tamil Nadu => ₹49 (or active configured rate for Tamil Nadu)
+ * - Any other Indian state => ₹80 (or active configured state rate / default other-state rate)
+ * Flat per order regardless of subtotal; never applies both rates.
+ */
+export function calculateStateDeliveryCharge(
+  stateName: string,
+  configuredRates: DeliveryRateRecord[] = []
+): number {
+  const normalized = stateName.trim().toLowerCase();
+  if (!normalized) {
+    return 49;
+  }
+
+  const activeRates = configuredRates.filter((r) => r.isActive);
+  const exactMatch = activeRates.find(
+    (r) => r.stateName.trim().toLowerCase() === normalized
+  );
+  if (exactMatch) {
+    return Math.max(0, Math.round(exactMatch.chargeInr));
+  }
+
+  if (normalized === 'tamil nadu' || normalized === 'tn') {
+    return 49;
+  }
+
+  const defaultOther = activeRates.find((r) => r.isDefaultOther);
+  if (defaultOther) {
+    return Math.max(0, Math.round(defaultOther.chargeInr));
+  }
+
+  return 80;
+}
+
 export function calculateCartPricing(params: {
   items: Array<{
     originalPriceInr: number;
@@ -105,8 +240,8 @@ export function calculateCartPricing(params: {
     quantity: number;
   }>;
   couponDiscountPercent?: number;
-  freeShippingThresholdInr?: number;
-  deliveryChargeInr?: number;
+  shippingState?: string;
+  deliveryRates?: DeliveryRateRecord[];
 }): {
   mrpTotalInr: number;
   sellingSubtotalInr: number;
@@ -138,10 +273,13 @@ export function calculateCartPricing(params: {
     couponPct > 0 ? Math.round((sellingSubtotalInr * couponPct) / 100) : 0;
 
   const afterCoupon = Math.max(0, sellingSubtotalInr - couponDiscountInr);
-  const threshold = params.freeShippingThresholdInr ?? 999;
-  const baseDelivery = params.deliveryChargeInr ?? 79;
   const deliveryChargeInr =
-    totalUnits === 0 || afterCoupon >= threshold ? 0 : baseDelivery;
+    totalUnits === 0
+      ? 0
+      : calculateStateDeliveryCharge(
+          params.shippingState || 'Tamil Nadu',
+          params.deliveryRates || []
+        );
 
   return {
     mrpTotalInr,
@@ -152,6 +290,48 @@ export function calculateCartPricing(params: {
     finalTotalInr: afterCoupon + deliveryChargeInr,
     totalUnits,
   };
+}
+
+export function validateUpiTransactionRef(ref: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const cleaned = ref.trim().toUpperCase().replace(/\s+/g, '');
+  if (!cleaned) {
+    return {
+      valid: false,
+      normalized: cleaned,
+      error: 'Enter your 12-digit UPI UTR / Transaction Reference ID.',
+    };
+  }
+  if (!/^[A-Z0-9]{10,35}$/.test(cleaned)) {
+    return {
+      valid: false,
+      normalized: cleaned,
+      error:
+        'UPI UTR / Transaction Reference must be 10 to 35 alphanumeric characters (for example a 12-digit UTR number).',
+    };
+  }
+  return { valid: true, normalized: cleaned };
+}
+
+export function buildUpiPaymentUri(params: {
+  upiId: string;
+  payeeName: string;
+  amountInr: number;
+  transactionNote: string;
+  trRef: string;
+}): string {
+  const query = new URLSearchParams({
+    pa: params.upiId.trim(),
+    pn: params.payeeName.trim() || 'Affordable Wear',
+    am: Number(params.amountInr).toFixed(2),
+    cu: 'INR',
+    tr: params.trRef.trim(),
+    tn: params.transactionNote.trim(),
+  });
+  return `upi://pay?${query.toString()}`;
 }
 
 export function formatInr(amountInr: number): string {
@@ -198,6 +378,159 @@ export function validatePasswordStrength(password: string): string | null {
 
 export function isValidOrderStatus(status: string): status is OrderStatus {
   return (ORDER_STATUSES as readonly string[]).includes(status);
+}
+
+export const ORDER_TRACK_STAGES = [
+  'Order Placed',
+  'Payment Confirmed',
+  'Processing',
+  'Shipped',
+  'Out for Delivery',
+  'Delivered',
+] as const;
+
+export function resolveOrderStageIndex(status: string): number {
+  const direct = (ORDER_TRACK_STAGES as readonly string[]).indexOf(status);
+  if (direct >= 0) return direct;
+  if (status === 'Pending') return 0;
+  if (status === 'Confirmed') return 1;
+  if (status === 'Packed') return 2;
+  return 0;
+}
+
+export function normalizeOrderTrackingCode(input: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const cleaned = input
+    .trim()
+    .replace(/^#+/, '')
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (!cleaned) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Enter your Order ID (for example AW-2026-123456).',
+    };
+  }
+  if (!/^[A-Z0-9-]{4,40}$/.test(cleaned)) {
+    return {
+      valid: false,
+      normalized: cleaned,
+      error:
+        'Order ID should only include letters, numbers, and hyphens (e.g. AW-2026-123456).',
+    };
+  }
+  return { valid: true, normalized: cleaned };
+}
+
+export function maskRecipientName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Customer';
+  return trimmed
+    .split(/\s+/)
+    .map((part) => {
+      if (part.length <= 2) return `${part.charAt(0)}*`;
+      return `${part.slice(0, 2)}${'*'.repeat(Math.min(4, part.length - 2))}`;
+    })
+    .join(' ');
+}
+
+export function maskStreetAddress(address: string): string {
+  const trimmed = address.trim();
+  if (!trimmed) return 'Verified Delivery Address';
+  if (trimmed.length <= 6) return '***';
+  return `*** ${trimmed.slice(-Math.min(12, Math.floor(trimmed.length / 2)))}`;
+}
+
+export function getOrderTrackingSummary(
+  status: string,
+  shippingState: string
+): {
+  stageIndex: number;
+  progressPercent: number;
+  headline: string;
+  detail: string;
+  isException: boolean;
+  deliveryWindow: string;
+} {
+  const normalizedState = shippingState.trim().toLowerCase();
+  const deliveryWindow =
+    normalizedState === 'tamil nadu' || normalizedState === 'tn'
+      ? '2–4 Business Days (Tamil Nadu Express)'
+      : '4–7 Business Days (Interstate Courier)';
+
+  if (status === 'Cancelled') {
+    return {
+      stageIndex: -1,
+      progressPercent: 0,
+      headline: 'Order Cancelled',
+      detail: 'This order was cancelled. Contact our Tenkasi desk for refund support.',
+      isException: true,
+      deliveryWindow,
+    };
+  }
+  if (
+    status === 'Return Requested' ||
+    status === 'Exchange Requested' ||
+    status === 'Returned'
+  ) {
+    return {
+      stageIndex: 5,
+      progressPercent: 100,
+      headline: status,
+      detail:
+        status === 'Returned'
+          ? 'Your return has been completed at our Tenkasi facility.'
+          : 'Your request is logged with our Tenkasi store team for pickup/exchange.',
+      isException: true,
+      deliveryWindow,
+    };
+  }
+
+  const stageIndex = resolveOrderStageIndex(status);
+  const progressPercent = Math.round(
+    ((stageIndex + 1) / ORDER_TRACK_STAGES.length) * 100
+  );
+
+  const stageDescriptions: Record<number, { headline: string; detail: string }> = {
+    0: {
+      headline: 'Order Placed',
+      detail: 'Your order is logged and queued at Affordable Wear Tenkasi.',
+    },
+    1: {
+      headline: 'Payment Confirmed',
+      detail: 'UPI payment has been verified and confirmed for dispatch.',
+    },
+    2: {
+      headline: 'Processing & Packing',
+      detail: 'Your garments are quality-checked, steamed, and packed securely.',
+    },
+    3: {
+      headline: 'Shipped from Tenkasi',
+      detail: 'Your parcel has been handed over to our delivery courier.',
+    },
+    4: {
+      headline: 'Out for Delivery',
+      detail: 'Your package is with the local delivery partner in your area.',
+    },
+    5: {
+      headline: 'Delivered',
+      detail: 'Your Affordable Wear package has been delivered.',
+    },
+  };
+
+  const info = stageDescriptions[stageIndex] || stageDescriptions[0];
+  return {
+    stageIndex,
+    progressPercent,
+    headline: info.headline,
+    detail: info.detail,
+    isException: false,
+    deliveryWindow,
+  };
 }
 
 export function isValidGender(gender: string): gender is ProductGender {

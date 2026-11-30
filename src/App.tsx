@@ -3,14 +3,18 @@ import {
   Clock,
   ExternalLink,
   Flame,
+  History,
+  Instagram,
+  Layers,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
   Search,
+  ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Store,
-  Tag,
   TrendingUp,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -19,15 +23,18 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { BagDrawer } from './components/BagDrawer';
 import { CustomerAccountViews } from './components/CustomerAccountViews';
 import { CustomerAuthView } from './components/CustomerAuthView';
+import { InfoPagesView } from './components/InfoPagesView';
 import { Navbar } from './components/Navbar';
+import { OrderTrackingView } from './components/OrderTrackingView';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider } from './context/AuthContext';
 import { StoreProvider, useStore } from './context/StoreContext';
-import { formatInr } from './lib/commerce';
+import { formatInr, OFFICIAL_LOGO_URL } from './lib/commerce';
 import type {
   AppRoute,
   CategoryRecord,
+  ComboRecord,
   ProductGender,
   ProductRecord,
 } from './types';
@@ -36,26 +43,131 @@ function parseRoute(pathname: string): AppRoute {
   if (pathname === '/men') return '/men';
   if (pathname === '/collections') return '/collections';
   if (pathname === '/new-arrivals') return '/new-arrivals';
+  if (pathname === '/combos') return '/combos';
   if (pathname === '/offers') return '/offers';
   if (pathname === '/wishlist') return '/wishlist';
   if (pathname === '/orders') return '/orders';
+  if (pathname === '/track-order') return '/track-order';
   if (pathname === '/account') return '/account';
   if (pathname === '/login') return '/login';
   if (pathname === '/signup') return '/signup';
   if (pathname === '/admin/login') return '/admin/login';
   if (pathname === '/admin') return '/admin';
+  if (pathname === '/about') return '/about';
+  if (pathname === '/contact') return '/contact';
+  if (pathname === '/faqs') return '/faqs';
+  if (pathname === '/privacy-policy') return '/privacy-policy';
+  if (pathname === '/terms') return '/terms';
+  if (pathname === '/shipping-policy') return '/shipping-policy';
+  if (pathname === '/return-policy') return '/return-policy';
   if (pathname.startsWith('/collection/')) {
     return pathname as AppRoute;
   }
   return '/';
 }
 
+function ComboOfferCard({ combo }: { combo: ComboRecord }) {
+  const { addComboToCart } = useStore();
+  const [selectedSize, setSelectedSize] = useState(combo.sizes[0] || 'M');
+  const [selectedColor, setSelectedColor] = useState(
+    combo.colors[0] || 'Assorted Pack'
+  );
+  const outOfStock = combo.stockCount <= 0;
+
+  return (
+    <article className="bg-white border border-zinc-200 hover:border-red-700 transition-colors flex flex-col">
+      <div className="relative aspect-[4/3] bg-zinc-100 overflow-hidden">
+        <img
+          src={combo.imageUrl}
+          alt={combo.name}
+          loading="lazy"
+          className="w-full h-full object-cover object-top"
+        />
+        <span className="absolute top-2.5 left-2.5 bg-red-700 text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1">
+          Save {formatInr(combo.savingsInr)} ({combo.discountPercent}% OFF)
+        </span>
+      </div>
+
+      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+        <div className="space-y-1.5">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-red-700 font-bold">
+            Bundle Pack · {combo.items.length} Items
+          </span>
+          <h3 className="font-display text-base font-bold text-zinc-950 leading-snug">
+            {combo.name}
+          </h3>
+          <p className="text-xs text-zinc-600 line-clamp-2">{combo.description}</p>
+          <ul className="text-[11px] text-zinc-700 space-y-0.5 pt-1">
+            {combo.items.map((it, idx) => (
+              <li key={`${it.name}-${idx}`}>
+                • {it.name} (Value {formatInr(it.individualPriceInr)})
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="space-y-3 pt-2 border-t border-zinc-100">
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={selectedSize}
+              onChange={(e) => setSelectedSize(e.target.value)}
+              aria-label={`Select size for ${combo.name}`}
+              className="h-8 px-2 text-xs border border-zinc-300 bg-white font-semibold"
+            >
+              {combo.sizes.map((sz) => (
+                <option key={sz} value={sz}>
+                  Size {sz}
+                </option>
+              ))}
+            </select>
+            <select
+              value={selectedColor}
+              onChange={(e) => setSelectedColor(e.target.value)}
+              aria-label={`Select pack for ${combo.name}`}
+              className="h-8 px-2 text-xs border border-zinc-300 bg-white font-semibold"
+            >
+              {combo.colors.map((cl) => (
+                <option key={cl} value={cl}>
+                  {cl}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="tabular-nums">
+              <span className="text-lg font-bold text-zinc-950">
+                {formatInr(combo.comboPriceInr)}
+              </span>
+              <span className="text-xs text-zinc-400 line-through ml-1.5">
+                {formatInr(combo.individualTotalInr)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={outOfStock}
+              onClick={() => addComboToCart(combo, selectedSize, selectedColor, 1)}
+              className="px-3.5 h-9 bg-red-700 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-zinc-950 disabled:bg-zinc-300 cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>{outOfStock ? 'Sold Out' : 'Add Combo'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 function StorefrontApp() {
   const {
     products,
     categories,
+    combos,
+    banners,
     settings,
-    coupons,
+    recentlyViewedIds,
     loadingStorefront,
     storefrontError,
     refreshStorefront,
@@ -63,6 +175,9 @@ function StorefrontApp() {
 
   const [route, setRoute] = useState<AppRoute>(() =>
     parseRoute(window.location.pathname)
+  );
+  const [trackedOrderQueryId, setTrackedOrderQueryId] = useState<string>(() =>
+    new URLSearchParams(window.location.search).get('orderId') || ''
   );
   const [selectedProduct, setSelectedProduct] = useState<ProductRecord | null>(
     null
@@ -87,15 +202,23 @@ function StorefrontApp() {
   useEffect(() => {
     const onPopState = () => {
       setRoute(parseRoute(window.location.pathname));
+      setTrackedOrderQueryId(
+        new URLSearchParams(window.location.search).get('orderId') || ''
+      );
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((nextRoute: AppRoute) => {
-    if (window.location.pathname !== nextRoute) {
-      window.history.pushState({}, '', nextRoute);
+  const navigate = useCallback((nextRoute: AppRoute, orderId?: string) => {
+    const targetUrl =
+      nextRoute === '/track-order' && orderId
+        ? `/track-order?orderId=${encodeURIComponent(orderId)}`
+        : nextRoute;
+    if (window.location.pathname + window.location.search !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
     }
+    setTrackedOrderQueryId(orderId || '');
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -127,7 +250,6 @@ function StorefrontApp() {
     [activeCollectionSlug, categories]
   );
 
-  // Strictly isolated gender list for active view
   const scopedGender: ProductGender | null = useMemo(() => {
     if (route === '/men') return 'MEN';
     if (activeCollectionCategory && activeCollectionCategory.gender !== 'UNISEX') {
@@ -136,7 +258,6 @@ function StorefrontApp() {
     return null;
   }, [route, activeCollectionCategory]);
 
-  // Base product set before search/facets
   const baseCatalogProducts = useMemo(() => {
     let list = [...products];
     if (route === '/men') {
@@ -159,9 +280,13 @@ function StorefrontApp() {
         list = list.filter((p) => p.isSpecialDiscount);
       }
     } else if (activeCollectionCategory) {
+      const childIds = categories
+        .filter((c) => c.parentId === activeCollectionCategory.id)
+        .map((c) => c.id);
       list = list.filter((p) => {
         const matchesCat =
           p.categoryId === activeCollectionCategory.id ||
+          (p.categoryId !== null && childIds.includes(p.categoryId)) ||
           p.category.toLowerCase() ===
             activeCollectionCategory.name.toLowerCase();
         if (activeCollectionCategory.gender === 'UNISEX') {
@@ -171,9 +296,8 @@ function StorefrontApp() {
       });
     }
     return list;
-  }, [products, route, activeCollectionCategory, offerFilterTab]);
+  }, [products, categories, route, activeCollectionCategory, offerFilterTab]);
 
-  // Apply Search + Facet Filters + Sort
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = baseCatalogProducts.filter((p) => {
@@ -215,7 +339,6 @@ function StorefrontApp() {
     sortBy,
   ]);
 
-  // Facet options derived from scoped catalog
   const availableSizes = useMemo(() => {
     const set = new Set<string>();
     baseCatalogProducts.forEach((p) => p.sizes.forEach((s) => set.add(s)));
@@ -228,7 +351,6 @@ function StorefrontApp() {
     return Array.from(set);
   }, [baseCatalogProducts]);
 
-  // Homepage MEN & UNISEX collections
   const menCategories = useMemo(
     () => categories.filter((c) => c.gender === 'MEN'),
     [categories]
@@ -237,12 +359,10 @@ function StorefrontApp() {
     () => categories.filter((c) => c.gender === 'UNISEX'),
     [categories]
   );
-
   const menProducts = useMemo(
     () => products.filter((p) => p.gender === 'MEN'),
     [products]
   );
-
   const todaysOfferProducts = useMemo(
     () => products.filter((p) => p.isTodaysOffer),
     [products]
@@ -263,6 +383,22 @@ function StorefrontApp() {
     () => products.filter((p) => p.isNewArrival),
     [products]
   );
+  const recentlyViewedProducts = useMemo(
+    () =>
+      recentlyViewedIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is ProductRecord => Boolean(p)),
+    [recentlyViewedIds, products]
+  );
+
+  const heroBanner = useMemo(
+    () => banners.find((b) => b.placement === 'HERO' && b.isActive) || null,
+    [banners]
+  );
+  const promoBanner = useMemo(
+    () => banners.find((b) => b.placement === 'PROMO' && b.isActive) || null,
+    [banners]
+  );
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -281,6 +417,15 @@ function StorefrontApp() {
     route === '/offers' ||
     route.startsWith('/collection/');
 
+  const isInfoRoute =
+    route === '/about' ||
+    route === '/contact' ||
+    route === '/faqs' ||
+    route === '/privacy-policy' ||
+    route === '/terms' ||
+    route === '/shipping-policy' ||
+    route === '/return-policy';
+
   const mapsUrl = 'https://maps.app.goo.gl/tPwuecmuAxyxRmAPA';
   const whatsappUrl = `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
     'Hello Affordable Wears Tenkasi! I would like to enquire about a product.'
@@ -295,8 +440,8 @@ function StorefrontApp() {
           onClick={() => openCollection(cat)}
           className={`shrink-0 px-4 py-2 text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap ${
             activeCollectionCategory?.id === cat.id
-              ? 'bg-zinc-950 text-white border-zinc-950'
-              : 'bg-white text-zinc-900 border-zinc-300 hover:border-zinc-950'
+              ? 'bg-red-700 text-white border-red-700'
+              : 'bg-white text-zinc-900 border-zinc-300 hover:border-red-700'
           }`}
         >
           {cat.name}
@@ -323,6 +468,11 @@ function StorefrontApp() {
             mode={route === '/signup' ? 'signup' : 'login'}
             navigate={navigate}
           />
+        ) : route === '/track-order' ? (
+          <OrderTrackingView
+            navigate={navigate}
+            initialOrderId={trackedOrderQueryId}
+          />
         ) : route === '/account' ||
           route === '/wishlist' ||
           route === '/orders' ? (
@@ -335,14 +485,76 @@ function StorefrontApp() {
                   : 'account'
             }
             navigate={navigate}
+            onTrackOrder={(orderNumber) => navigate('/track-order', orderNumber)}
             onSelectProduct={setSelectedProduct}
           />
+        ) : isInfoRoute ? (
+          <InfoPagesView
+            route={
+              route as
+                | '/about'
+                | '/contact'
+                | '/faqs'
+                | '/privacy-policy'
+                | '/terms'
+                | '/shipping-policy'
+                | '/return-policy'
+            }
+            navigate={navigate}
+          />
+        ) : route === '/combos' ? (
+          /* DEDICATED COMBO OFFERS PAGE */
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-zinc-200">
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-red-700 font-bold">
+                  Affordable Wear Bundle Deals
+                </span>
+                <h1 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-zinc-950">
+                  Combo Offers
+                </h1>
+                <p className="text-xs text-zinc-600">
+                  Value-packed menswear bundles priced lower than single-piece
+                  purchases. Flat ₹49 delivery across Tamil Nadu.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/collections')}
+                className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer self-start md:self-auto"
+              >
+                Browse Individual Items →
+              </button>
+            </div>
+
+            {combos.length === 0 ? (
+              <div className="p-12 border border-zinc-200 text-center space-y-3">
+                <p className="text-sm text-zinc-600">
+                  No active combo bundles right now. Check back soon or explore
+                  Today&apos;s Offers.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/offers')}
+                  className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
+                >
+                  View Special Offers
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {combos.map((combo) => (
+                  <ComboOfferCard key={combo.id} combo={combo} />
+                ))}
+              </div>
+            )}
+          </section>
         ) : isCatalogRoute ? (
           /* DEDICATED COLLECTION / MEN / OFFERS / NEW ARRIVALS VIEW */
           <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-zinc-200">
               <div className="space-y-1.5">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-red-700 font-bold">
                   {scopedGender
                     ? `${scopedGender} Exclusive Collection`
                     : 'Affordable Wear Dynamic Catalogue'}
@@ -353,15 +565,15 @@ function StorefrontApp() {
                     : route === '/new-arrivals'
                       ? 'New Arrivals'
                       : route === '/offers'
-                        ? "Today's Offers & Best Deals"
+                        ? 'Special Offers & Best Deals'
                         : activeCollectionCategory
                           ? `${activeCollectionCategory.gender} · ${activeCollectionCategory.name}`
                           : 'All Collections'}
                 </h1>
                 <p className="text-xs text-zinc-600">
                   Showing {filteredProducts.length} product
-                  {filteredProducts.length === 1 ? '' : 's'} · Prices inclusive of
-                  active owner discounts
+                  {filteredProducts.length === 1 ? '' : 's'} · Flat TN ₹49 /
+                  Other States ₹80 delivery
                 </p>
               </div>
 
@@ -381,7 +593,7 @@ function StorefrontApp() {
                       onClick={() => setOfferFilterTab(t.id)}
                       className={`px-3.5 py-2 text-xs font-bold uppercase border cursor-pointer ${
                         offerFilterTab === t.id
-                          ? 'bg-red-600 text-white border-red-600'
+                          ? 'bg-red-700 text-white border-red-700'
                           : 'bg-white text-zinc-800 border-zinc-300'
                       }`}
                     >
@@ -392,7 +604,6 @@ function StorefrontApp() {
               )}
             </div>
 
-            {/* Scoped Category Strip */}
             {route === '/men' && renderCategoryPillRail(menCategories)}
             {route === '/collections' &&
               renderCategoryPillRail([
@@ -411,7 +622,7 @@ function StorefrontApp() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search product name, SKU, or category..."
-                    className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                    className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-zinc-300 focus:outline-none focus:border-red-700"
                   />
                 </div>
 
@@ -459,10 +670,10 @@ function StorefrontApp() {
                     className="w-full h-10 px-2.5 text-xs bg-white border border-zinc-300"
                   >
                     <option value="">Any Price</option>
+                    <option value="299">Under ₹299</option>
                     <option value="599">Under ₹599</option>
                     <option value="799">Under ₹799</option>
                     <option value="1299">Under ₹1,299</option>
-                    <option value="1799">Under ₹1,799</option>
                   </select>
                 </div>
 
@@ -522,7 +733,7 @@ function StorefrontApp() {
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="text-xs font-semibold underline text-zinc-950 cursor-pointer"
+                    className="text-xs font-semibold underline text-red-700 cursor-pointer"
                   >
                     Clear All Filters
                   </button>
@@ -544,7 +755,7 @@ function StorefrontApp() {
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="px-5 py-2.5 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+                  className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
                 >
                   Reset Filters
                 </button>
@@ -563,7 +774,7 @@ function StorefrontApp() {
             )}
           </section>
         ) : (
-          /* HOMEPAGE VIEW (Gangsta.in Inspired Architectural Urban Layout) */
+          /* HOMEPAGE VIEW (RED + WHITE + BLACK Brand Theme built around Official Logo) */
           <>
             {storefrontError && (
               <div className="max-w-7xl mx-auto px-4 pt-6">
@@ -581,111 +792,121 @@ function StorefrontApp() {
             )}
 
             {/* 1. HERO BANNER */}
-            <section className="bg-zinc-950 text-white border-b border-zinc-800">
+            <section className="bg-zinc-950 text-white border-b-4 border-red-700">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-6 space-y-6">
-                  <div className="space-y-2">
-                    <span className="text-xs font-mono uppercase tracking-[0.2em] text-zinc-400">
-                      Tenkasi Flagship & Online Drop
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={OFFICIAL_LOGO_URL}
+                      alt="Affordable Wear Official Crest"
+                      className="w-14 h-14 object-contain rounded-full border-2 border-red-700 bg-white shrink-0"
+                    />
+                    <span className="text-xs font-mono uppercase tracking-[0.2em] text-red-400 font-bold">
+                      {heroBanner?.badgeText || 'Tenkasi Flagship · Men & Unisex'}
                     </span>
+                  </div>
+
+                  <div className="space-y-2">
                     <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-tight leading-[1.03]">
-                      Quality Fashion.
-                      <br />
-                      Affordable Prices.
+                      {heroBanner?.title || (
+                        <>
+                          Quality Fashion.
+                          <br />
+                          <span className="text-red-500">Affordable</span> Prices.
+                        </>
+                      )}
                     </h1>
                   </div>
                   <p className="text-sm sm:text-base text-zinc-300 max-w-xl leading-relaxed">
-                    Architectural zip polos, moisture-wicking athletic tees,
-                    crisp casual shirts, track pants, and everyday essentials —
-                    direct from Affordable Wear Tenkasi to your doorstep.
+                    {heroBanner?.subtitle ||
+                      'Architectural zip polos, moisture-wicking athletic tees, crisp casual shirts, track pants, and multi-pack combos — direct from Affordable Wear Tenkasi.'}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={() => navigate('/collections')}
-                      className="px-7 py-3.5 bg-white text-zinc-950 text-xs font-bold uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center gap-2 cursor-pointer"
+                      onClick={() =>
+                        navigate((heroBanner?.ctaRoute as AppRoute) || '/collections')
+                      }
+                      className="px-7 py-3.5 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-red-600 transition-colors inline-flex items-center gap-2 cursor-pointer"
                     >
-                      <span>Shop Now</span>
+                      <span>{heroBanner?.ctaLabel || 'Shop Now'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/men')}
-                      className="px-6 py-3.5 border border-zinc-600 text-white text-xs font-bold uppercase tracking-wider hover:border-white transition-colors cursor-pointer"
+                      className="px-6 py-3.5 bg-white text-zinc-950 text-xs font-bold uppercase tracking-wider hover:bg-zinc-200 transition-colors cursor-pointer"
                     >
                       Shop Men
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/offers')}
-                      className="px-6 py-3.5 border border-zinc-600 text-white text-xs font-bold uppercase tracking-wider hover:border-white transition-colors cursor-pointer"
+                      onClick={() => navigate('/combos')}
+                      className="px-6 py-3.5 border border-zinc-600 text-white text-xs font-bold uppercase tracking-wider hover:border-red-500 transition-colors cursor-pointer"
                     >
-                      Today&apos;s Offers
+                      Combo Offers
                     </button>
                   </div>
-
-                  {coupons.length > 0 && (
-                    <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-center gap-4 text-xs text-zinc-300">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-white">
-                        <Tag className="w-3.5 h-3.5" /> Active Coupon:{' '}
-                        <code className="font-mono bg-zinc-800 px-2 py-0.5">
-                          {coupons[0].code}
-                        </code>
-                      </span>
-                      <span>{coupons[0].description}</span>
-                    </div>
-                  )}
                 </div>
 
                 {/* Dual Model Editorial Showcase */}
                 <div className="lg:col-span-6 grid grid-cols-2 gap-3 sm:gap-4">
-                  <div
+                  <button
+                    type="button"
                     onClick={() => navigate('/men')}
-                    className="group relative aspect-[3/4] overflow-hidden border border-zinc-800 cursor-pointer"
+                    className="group flex flex-col text-left overflow-hidden border border-zinc-800 hover:border-red-600 transition-colors bg-zinc-900 cursor-pointer"
                   >
-                    <img
-                      src="/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg"
-                      alt="Affordable Wear Men Zip Polo Model"
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent p-4">
-                      <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-300">
+                    <div className="w-full aspect-[4/5] overflow-hidden bg-zinc-900">
+                      <img
+                        src={
+                          heroBanner?.imageUrl ||
+                          '/assets/aistudio/IMG-20261127-WA0001_fe0a9e6b.jpg'
+                        }
+                        alt="Affordable Wear Men Zip Polo Model"
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+                    <div className="w-full bg-zinc-950 border-t border-zinc-800 px-3.5 py-3">
+                      <span className="block text-[10px] font-mono uppercase tracking-wider text-red-400">
                         Men&apos;s Drop
                       </span>
-                      <span className="font-display text-base font-bold uppercase">
+                      <span className="font-display text-sm sm:text-base font-bold uppercase text-white">
                         Shop Men →
                       </span>
                     </div>
-                  </div>
-                  <div
-                    onClick={() => navigate('/collection/men-shirts')}
-                    className="group relative aspect-[3/4] overflow-hidden border border-zinc-800 cursor-pointer"
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/combos')}
+                    className="group flex flex-col text-left overflow-hidden border border-zinc-800 hover:border-red-600 transition-colors bg-zinc-900 cursor-pointer"
                   >
-                    <img
-                      src="/src/assets/images/mens_casual_shirt_1795778834494.jpg"
-                      alt="Affordable Wear Men Everyday Shirts"
-                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-zinc-950/90 to-transparent p-4">
-                      <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-300">
-                        Shirts Starting ₹199
+                    <div className="w-full aspect-[4/5] overflow-hidden bg-zinc-900">
+                      <img
+                        src="/assets/aistudio/IMG-20261127-WA0007_bac3e4c7.jpg"
+                        alt="Affordable Wear Men Combo Bundles"
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+                    <div className="w-full bg-zinc-950 border-t border-zinc-800 px-3.5 py-3">
+                      <span className="block text-[10px] font-mono uppercase tracking-wider text-red-400">
+                        Shirts ₹199 · T-Shirts ₹99
                       </span>
-                      <span className="font-display text-base font-bold uppercase">
-                        Shop Shirts →
+                      <span className="font-display text-sm sm:text-base font-bold uppercase text-white">
+                        Combo Packs →
                       </span>
                     </div>
-                  </div>
+                  </button>
                 </div>
               </div>
             </section>
 
-            {/* 1B. EVERYDAY VALUE STARTING PRICES (SHIRT ₹199 · T-SHIRT ₹99 · TRACK ₹159 · SHORTS ₹99) */}
+            {/* 1B. EVERYDAY VALUE STARTING PRICES */}
             <section className="bg-zinc-50 border-b border-zinc-200 py-8 sm:py-10">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">
+                    <span className="text-[11px] font-mono uppercase tracking-widest text-red-700 font-bold">
                       Factory-Direct Store Pricing · Tenkasi
                     </span>
                     <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-tight text-zinc-950">
@@ -695,7 +916,7 @@ function StorefrontApp() {
                   <button
                     type="button"
                     onClick={() => navigate('/offers')}
-                    className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
+                    className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer"
                   >
                     Shop Value Deals →
                   </button>
@@ -768,7 +989,7 @@ function StorefrontApp() {
                             navigate(`/collection/${spot.fallbackSlug}`);
                           }
                         }}
-                        className="group bg-white border border-zinc-200 hover:border-zinc-950 transition-colors text-left overflow-hidden flex flex-col cursor-pointer"
+                        className="group bg-white border border-zinc-200 hover:border-red-700 transition-colors text-left overflow-hidden flex flex-col cursor-pointer"
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-100">
                           <img
@@ -776,7 +997,7 @@ function StorefrontApp() {
                             alt={`${spot.label} starting at ₹${displayPrice}`}
                             className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                           />
-                          <div className="absolute top-2.5 left-2.5 bg-zinc-950 text-white px-2.5 py-1 text-xs font-mono font-bold">
+                          <div className="absolute top-2.5 left-2.5 bg-red-700 text-white px-2.5 py-1 text-xs font-mono font-bold">
                             ₹{displayPrice}
                           </div>
                         </div>
@@ -789,7 +1010,7 @@ function StorefrontApp() {
                               {spot.label} — ₹{displayPrice}
                             </span>
                           </div>
-                          <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-950 shrink-0 transition-colors" />
+                          <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-red-700 shrink-0 transition-colors" />
                         </div>
                       </button>
                     );
@@ -802,7 +1023,7 @@ function StorefrontApp() {
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-4">
                 <div>
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-red-700 font-bold">
                     Curated Store Collections
                   </span>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-zinc-950">
@@ -813,40 +1034,30 @@ function StorefrontApp() {
                 <button
                   type="button"
                   onClick={() => navigate('/men')}
-                  className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer self-start sm:self-auto"
+                  className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer self-start sm:self-auto"
                 >
                   View All Men →
                 </button>
               </div>
 
-              {/* Meesho-Style Quick Category Browser */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-700">
-                    Men&apos;s Categories
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
-                  {menCategories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => openCollection(cat)}
-                      className="p-3 bg-zinc-50 border border-zinc-200 hover:border-zinc-950 hover:bg-zinc-950 hover:text-white transition-colors text-left cursor-pointer"
-                    >
-                      <span className="block text-[10px] font-mono uppercase opacity-60">
-                        {cat.gender}
-                      </span>
-                      <span className="block text-xs font-bold mt-0.5 truncate">
-                        {cat.name}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
+                {menCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => openCollection(cat)}
+                    className="p-3 bg-zinc-50 border border-zinc-200 hover:border-red-700 hover:bg-red-700 hover:text-white transition-colors text-left cursor-pointer"
+                  >
+                    <span className="block text-[10px] font-mono uppercase opacity-70">
+                      {cat.gender}
+                    </span>
+                    <span className="block text-xs font-bold mt-0.5 truncate">
+                      {cat.name}
+                    </span>
+                  </button>
+                ))}
               </div>
 
-              {/* Featured Men's Products */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 pt-2">
                 {menProducts.slice(0, 4).map((product) => (
                   <ProductCard
@@ -859,23 +1070,84 @@ function StorefrontApp() {
               </div>
             </section>
 
+            {/* 2B. COMBO OFFERS SECTION */}
+            {combos.length > 0 && (
+              <section className="bg-zinc-950 text-white py-12 border-y border-zinc-800">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-400">
+                        <Layers className="w-4 h-4" /> Bundle &amp; Save More
+                      </span>
+                      <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-white mt-1">
+                        Combo Offers
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/combos')}
+                      className="text-xs font-bold uppercase underline underline-offset-4 text-red-400 hover:text-white cursor-pointer"
+                    >
+                      View All Combos →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-zinc-950">
+                    {combos.slice(0, 3).map((combo) => (
+                      <ComboOfferCard key={combo.id} combo={combo} />
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* PROMO BANNER STRIP (Admin-editable) */}
+            {promoBanner && (
+              <section className="bg-red-700 text-white py-6">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    {promoBanner.badgeText && (
+                      <span className="text-[10px] font-mono uppercase tracking-widest bg-zinc-950 px-2 py-0.5">
+                        {promoBanner.badgeText}
+                      </span>
+                    )}
+                    <h2 className="font-display text-xl sm:text-2xl font-bold uppercase">
+                      {promoBanner.title}
+                    </h2>
+                    {promoBanner.subtitle && (
+                      <p className="text-xs text-red-100">{promoBanner.subtitle}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate((promoBanner.ctaRoute as AppRoute) || '/offers')
+                    }
+                    className="px-6 py-3 bg-white text-zinc-950 text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 hover:text-white transition-colors cursor-pointer"
+                  >
+                    {promoBanner.ctaLabel || 'Explore Now'}
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* 3. TODAY'S OFFERS & BEST DEALS */}
             {(todaysOfferProducts.length > 0 || bestDealProducts.length > 0) && (
-              <section className="bg-zinc-50 border-y border-zinc-200 py-12">
+              <section className="bg-zinc-50 border-b border-zinc-200 py-12">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-600">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-700">
                         <Flame className="w-4 h-4" /> Genuine Store Markdowns
                       </span>
                       <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-zinc-950 mt-1">
-                        Today&apos;s Offers & Best Deals
+                        Today&apos;s Offers &amp; Best Deals
                       </h2>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigate('/offers')}
-                      className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
+                      className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer"
                     >
                       Explore All Offers →
                     </button>
@@ -909,7 +1181,7 @@ function StorefrontApp() {
                             setOfferFilterTab('special');
                             navigate('/offers');
                           }}
-                          className="text-xs font-semibold underline cursor-pointer"
+                          className="text-xs font-semibold underline text-red-700 cursor-pointer"
                         >
                           See All Special Discounts
                         </button>
@@ -930,13 +1202,13 @@ function StorefrontApp() {
               </section>
             )}
 
-            {/* 4. NEW ARRIVALS & TRENDING COLLECTIONS */}
+            {/* 4. NEW ARRIVALS, TRENDING & RECENTLY VIEWED */}
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
               {newArrivalProducts.length > 0 && (
                 <div className="space-y-5">
                   <div className="flex items-end justify-between">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-700">
                         <Sparkles className="w-3.5 h-3.5" /> Fresh Stock
                       </span>
                       <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-zinc-950">
@@ -946,7 +1218,7 @@ function StorefrontApp() {
                     <button
                       type="button"
                       onClick={() => navigate('/new-arrivals')}
-                      className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
+                      className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer"
                     >
                       View All New Arrivals →
                     </button>
@@ -968,7 +1240,7 @@ function StorefrontApp() {
                 <div className="space-y-5 pt-6 border-t border-zinc-200">
                   <div className="flex items-end justify-between">
                     <div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-700">
                         <TrendingUp className="w-3.5 h-3.5" /> Most Requested
                       </span>
                       <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-zinc-950">
@@ -978,7 +1250,7 @@ function StorefrontApp() {
                     <button
                       type="button"
                       onClick={() => navigate('/collections')}
-                      className="text-xs font-bold uppercase underline underline-offset-4 cursor-pointer"
+                      className="text-xs font-bold uppercase underline underline-offset-4 text-red-700 cursor-pointer"
                     >
                       Shop Full Catalogue →
                     </button>
@@ -996,7 +1268,32 @@ function StorefrontApp() {
                 </div>
               )}
 
-              {/* Unisex Collections Strip */}
+              {recentlyViewedProducts.length > 0 && (
+                <div className="space-y-5 pt-6 border-t border-zinc-200">
+                  <div className="flex items-end justify-between">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                        <History className="w-3.5 h-3.5 text-red-700" /> Browsing
+                        History
+                      </span>
+                      <h2 className="font-display text-2xl font-bold uppercase text-zinc-950">
+                        Recently Viewed Products
+                      </h2>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-5">
+                    {recentlyViewedProducts.slice(0, 4).map((product) => (
+                      <ProductCard
+                        key={`rv-${product.id}`}
+                        product={product}
+                        onSelect={setSelectedProduct}
+                        onRequireAuthForWishlist={() => navigate('/login')}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {unisexCategories.length > 0 && (
                 <div className="pt-6 border-t border-zinc-200 flex flex-wrap items-center justify-between gap-4">
                   <span className="text-xs font-bold uppercase tracking-wider text-zinc-700">
@@ -1008,7 +1305,7 @@ function StorefrontApp() {
                         key={cat.id}
                         type="button"
                         onClick={() => openCollection(cat)}
-                        className="px-4 py-2 border border-zinc-300 text-xs font-bold uppercase hover:bg-zinc-950 hover:text-white cursor-pointer"
+                        className="px-4 py-2 border border-zinc-300 text-xs font-bold uppercase hover:bg-red-700 hover:text-white hover:border-red-700 cursor-pointer"
                       >
                         {cat.name}
                       </button>
@@ -1019,43 +1316,39 @@ function StorefrontApp() {
             </section>
 
             {/* 5. PHYSICAL STORE — TENKASI FLAGSHIP & OFFLINE SHOPPING INFO */}
-            <section className="bg-zinc-950 text-white py-12 border-t border-zinc-800">
+            <section className="bg-zinc-950 text-white py-12 border-t-4 border-red-700">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-7 space-y-4">
-                  <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-zinc-400">
-                    <Store className="w-4 h-4 text-white" />
+                  <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-red-400">
+                    <Store className="w-4 h-4" />
                     <span>Online + Offline Store · Live Synced Inventory</span>
                   </div>
                   <h2 className="font-display text-3xl font-bold uppercase tracking-tight">
                     Visit Affordable Wear in Tenkasi
                   </h2>
                   <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
-                    Try our fabrics in person, explore Men&apos;s and Unisex
-                    collections at factory-direct prices, or order online with
-                    instant dispatch and easy store exchange.
+                    Try our fabrics in person, explore Men&apos;s &amp; Unisex
+                    drops at factory-direct prices, or order online with ₹49 TN
+                    flat delivery &amp; verified UPI checkout.
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-zinc-200">
                     <div className="p-4 border border-zinc-800 bg-zinc-900/60 space-y-1.5">
                       <span className="flex items-center gap-1.5 font-bold uppercase text-white">
-                        <MapPin className="w-4 h-4" /> Store Address
+                        <MapPin className="w-4 h-4 text-red-500" /> Store Address
                       </span>
-                      <p>
-                        Affordable Wears,
-                        <br />
-                        4/36, South St, Kuthukalvalasai,
-                        <br />
-                        Tenkasi, Tamil Nadu 627803, India.
-                      </p>
+                      <p>{settings.storeAddress}</p>
                     </div>
                     <div className="p-4 border border-zinc-800 bg-zinc-900/60 space-y-1.5">
                       <span className="flex items-center gap-1.5 font-bold uppercase text-white">
-                        <Clock className="w-4 h-4" /> Store Hours & Contact
+                        <Clock className="w-4 h-4 text-red-500" /> Store Hours &amp;
+                        Contact
                       </span>
                       <p>{settings.storeHours}</p>
                       <p className="font-mono text-white">
                         {settings.storePhone}
                       </p>
+                      <p className="text-zinc-400">{settings.businessEmail}</p>
                     </div>
                   </div>
                 </div>
@@ -1068,7 +1361,8 @@ function StorefrontApp() {
                     className="h-12 px-6 bg-white text-zinc-950 text-xs font-bold uppercase tracking-wider flex items-center justify-between hover:bg-zinc-200 transition-colors"
                   >
                     <span className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4" /> Get Google Maps Directions
+                      <MapPin className="w-4 h-4 text-red-700" /> Get Google
+                      Maps Directions
                     </span>
                     <ExternalLink className="w-4 h-4" />
                   </a>
@@ -1086,11 +1380,24 @@ function StorefrontApp() {
                   </a>
 
                   <a
-                    href={`tel:${settings.storePhone.replace(/\s+/g, '')}`}
-                    className="h-12 px-6 border border-zinc-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-between hover:border-white transition-colors"
+                    href={settings.instagramUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-12 px-6 bg-red-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-between hover:bg-red-600 transition-colors"
                   >
                     <span className="flex items-center gap-2">
-                      <Phone className="w-4 h-4" /> Call Tenkasi Flagship
+                      <Instagram className="w-4 h-4" /> Follow @affordable_wear.s
+                    </span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+
+                  <a
+                    href={`tel:${settings.storePhone.replace(/\s+/g, '')}`}
+                    className="h-12 px-6 border border-zinc-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-between hover:border-red-600 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-red-500" /> Call Tenkasi
+                      Flagship
                     </span>
                     <span className="font-mono">{settings.storePhone}</span>
                   </a>
@@ -1101,48 +1408,190 @@ function StorefrontApp() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="bg-zinc-950 text-zinc-400 border-t border-zinc-800 py-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <div className="text-center sm:text-left">
-            <span className="font-display font-bold text-white uppercase tracking-wider">
-              Affordable Wear
-            </span>
-            <span className="ml-2">
-              · Quality Fashion. Affordable Prices. · 4/36, South St,
-              Kuthukalvalasai, Tenkasi 627803
-            </span>
+      {/* Rich Footer with Official Logo & Policy/Info Routes */}
+      <footer className="bg-zinc-950 text-zinc-400 border-t border-zinc-800 py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 text-xs">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={OFFICIAL_LOGO_URL}
+                  alt="Affordable Wear Logo"
+                  className="w-11 h-11 object-contain rounded-full border border-zinc-700 bg-white shrink-0"
+                />
+                <div>
+                  <span className="font-display font-bold text-white uppercase tracking-wider block">
+                    Affordable Wear
+                  </span>
+                  <span className="text-[10px] font-mono text-red-400 uppercase">
+                    Quality Fashion. Affordable Prices.
+                  </span>
+                </div>
+              </div>
+              <p className="leading-relaxed text-zinc-400">
+                {settings.storeAddress}
+              </p>
+              <div className="flex items-center gap-3 pt-1">
+                <a
+                  href={`mailto:${settings.businessEmail}`}
+                  className="inline-flex items-center gap-1 hover:text-white"
+                >
+                  <Mail className="w-3.5 h-3.5 text-red-500" />
+                  {settings.businessEmail}
+                </a>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-bold text-white uppercase tracking-wider">
+                Shop
+              </h3>
+              <ul className="space-y-1.5">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/men')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Men&apos;s Drops
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/combos')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Combo Offers
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/new-arrivals')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    New Arrivals
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/offers')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Special Offers
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-bold text-white uppercase tracking-wider">
+                Customer Info &amp; Policies
+              </h3>
+              <ul className="space-y-1.5">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/about')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    About Us
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/contact')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Contact &amp; Tenkasi Store
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/shipping-policy')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Shipping Policy (TN ₹49 / Other ₹80)
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/track-order')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Track Your Order
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/return-policy')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Returns &amp; Size Exchange
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-bold text-white uppercase tracking-wider">
+                Support &amp; Legal
+              </h3>
+              <ul className="space-y-1.5">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/faqs')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    FAQs
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/privacy-policy')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Privacy Policy
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/terms')}
+                    className="hover:text-white cursor-pointer"
+                  >
+                    Terms &amp; Conditions
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin/login')}
+                    className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                  >
+                    Owner Admin Portal
+                  </button>
+                </li>
+              </ul>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={() => navigate('/men')}
-              className="hover:text-white cursor-pointer"
-            >
-              Men
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/offers')}
-              className="hover:text-white cursor-pointer"
-            >
-              Offers
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/orders')}
-              className="hover:text-white cursor-pointer"
-            >
-              Track Order
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/admin/login')}
-              className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
-            >
-              Owner Portal
-            </button>
+          <div className="pt-6 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+            <span>
+              © {new Date().getFullYear()} Affordable Wear · Kuthukalvalasai,
+              Tenkasi · {settings.storePhone}
+            </span>
+            <span className="font-mono text-zinc-500">
+              UPI Payments · Flat TN Delivery ₹49
+            </span>
           </div>
         </div>
       </footer>
@@ -1153,7 +1602,10 @@ function StorefrontApp() {
         onClose={() => setSelectedProduct(null)}
         onRequireAuth={() => navigate('/login')}
       />
-      <BagDrawer navigate={navigate} />
+      <BagDrawer
+        navigate={navigate}
+        onTrackOrder={(orderNumber) => navigate('/track-order', orderNumber)}
+      />
     </div>
   );
 }

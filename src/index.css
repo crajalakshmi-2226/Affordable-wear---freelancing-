@@ -4,12 +4,17 @@
   --font-display: "Outfit", "Plus Jakarta Sans", sans-serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-red: #B91C1C;
+  --color-brand-red-bright: #DC2626;
+  --color-brand-black: #09090B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: #FFFFFF;
+    color: #09090B;
   }
 
   h1, h2, .font-display {

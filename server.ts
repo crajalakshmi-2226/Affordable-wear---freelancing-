@@ -3,20 +3,28 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Request, Response } from 'express';
+import QRCode from 'qrcode';
 import { createServer as createViteServer } from 'vite';
 import {
   createEmailVerificationToken,
   hashPassword,
   hashVerificationToken,
+  isAuthorizedOwnerEmail,
+  normalizeEnvEmail,
   signSessionToken,
   timingSafeStringEqual,
   verifyPassword,
+  verifySessionToken,
 } from './src/lib/authCrypto.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
+  buildUpiPaymentUri,
   isValidGender,
+  isValidImageUrl,
   isValidOrderStatus,
-  PAYMENT_METHODS,
+  maskRecipientName,
+  maskStreetAddress,
+  normalizeOrderTrackingCode,
   validateEmailFormat,
   validatePasswordStrength,
   validateProductPayload,
@@ -24,15 +32,23 @@ import {
 import {
   addCustomerWishlistItem,
   addProductReview,
+  adjustProductStock,
+  calculateOrderQuote,
   createAdminProduct,
+  createBanner,
   createCategory,
+  createCombo,
   createCoupon,
   createCustomerAccount,
   createCustomerOrder,
   createFirstAdminAccount,
   deleteAdminProduct,
+  deleteBanner,
   deleteCategory,
+  deleteCombo,
   deleteCoupon,
+  deleteDeliveryRate,
+  findOrderForTracking,
   getAdminAccountCount,
   getAdminAnalytics,
   getAdminByEmail,
@@ -41,24 +57,33 @@ import {
   getCustomerOrderById,
   getCustomerOrders,
   getCustomerWishlist,
+  getPrimaryAdminAccount,
   getProductById,
   getProductReviews,
   getStoreSettings,
+  listAdminCustomersWithStats,
   listAllAdminOrders,
   listAllAdminProducts,
+  listBanners,
   listCategories,
+  listCombos,
   listCoupons,
+  listDeliveryRates,
   listPublicProducts,
   recordOfflineStoreSale,
   removeCustomerWishlistItem,
   requestCustomerReturnOrExchange,
   toggleCouponStatus,
   updateAdminProduct,
+  updateBanner,
   updateCategory,
+  updateCombo,
   updateCustomerProfile,
   updateCustomerVerificationToken,
+  updateDeliveryRateById,
   updateOrderStatusByAdmin,
   updateStoreSettings,
+  upsertDeliveryRate,
   upsertGoogleCustomer,
   validateCouponByCode,
   verifyCustomerByTokenHash,
@@ -82,10 +107,11 @@ function getEnvAdminCredentials(): {
   email: string;
   password: string;
 } | null {
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const email = normalizeEnvEmail(process.env.ADMIN_EMAIL);
   const password = process.env.ADMIN_PASSWORD;
   if (
     email &&
+    validateEmailFormat(email) &&
     password &&
     password.length > 0 &&
     !email.startsWith('my_') &&
@@ -107,15 +133,29 @@ async function startServer() {
 
   app.get('/api/storefront/bootstrap', async (_req: Request, res: Response) => {
     try {
-      const [cats, prods, settings, activeCoupons] = await Promise.all([
+      const [
+        cats,
+        prods,
+        activeCombos,
+        activeRates,
+        activeBanners,
+        settings,
+        activeCoupons,
+      ] = await Promise.all([
         listCategories(true),
         listPublicProducts(),
+        listCombos(true),
+        listDeliveryRates(true),
+        listBanners(true),
         getStoreSettings(),
         listCoupons(true),
       ]);
       res.json({
         categories: cats,
         products: prods,
+        combos: activeCombos,
+        deliveryRates: activeRates,
+        banners: activeBanners,
         settings,
         coupons: activeCoupons,
       });
@@ -197,6 +237,70 @@ async function startServer() {
       res.json({ coupon: result.coupon });
     } catch {
       res.status(500).json({ error: 'Unable to validate coupon.' });
+    }
+  });
+
+  app.get('/api/orders/track', async (req: Request, res: Response) => {
+    const rawOrderId =
+      typeof req.query?.orderId === 'string' ? req.query.orderId : '';
+    const check = normalizeOrderTrackingCode(rawOrderId);
+    if (!check.valid) {
+      return res.status(400).json({ error: check.error });
+    }
+
+    try {
+      const order = await findOrderForTracking(check.normalized);
+      if (!order) {
+        return res.status(404).json({
+          error: `No order found matching Order ID ${check.normalized}. Double-check your confirmation receipt or My Orders.`,
+        });
+      }
+
+      const authHeader = req.headers.authorization;
+      const bearer =
+        authHeader && authHeader.startsWith('Bearer ')
+          ? authHeader.slice('Bearer '.length).trim()
+          : '';
+      const customerClaims = bearer
+        ? verifySessionToken(bearer, 'customer')
+        : null;
+      const adminClaims = bearer ? verifySessionToken(bearer, 'admin') : null;
+      const isOwnerView = Boolean(
+        adminClaims ||
+          (customerClaims &&
+            order.customerId !== null &&
+            customerClaims.sub === order.customerId)
+      );
+
+      res.json({
+        order: {
+          orderNumber: order.orderNumber,
+          channel: order.channel,
+          status: order.status,
+          paymentMethod: order.paymentMethod,
+          paymentStatus: order.paymentStatus,
+          paymentRef: isOwnerView ? order.paymentRef : '',
+          recipientName: isOwnerView
+            ? order.customerName
+            : maskRecipientName(order.customerName),
+          shippingAddress: isOwnerView
+            ? order.shippingAddress
+            : maskStreetAddress(order.shippingAddress),
+          shippingCity: order.shippingCity,
+          shippingDistrict: order.shippingDistrict,
+          shippingState: order.shippingState,
+          shippingPostalCode: order.shippingPostalCode,
+          deliveryChargeInr: order.deliveryChargeInr,
+          totalCents: order.totalCents,
+          returnReason: order.returnReason,
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+          isOwnerView,
+          items: order.items,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to look up order status.' });
     }
   });
 
@@ -354,6 +458,96 @@ async function startServer() {
     }
   });
 
+  app.post(
+    '/api/admin/auth/firebase-google',
+    async (req: Request, res: Response) => {
+      const idToken =
+        typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+      if (!idToken) {
+        return res.status(400).json({ error: 'Missing Google ID token.' });
+      }
+
+      let decoded;
+      try {
+        decoded = await adminAuth.verifyIdToken(idToken);
+      } catch (err) {
+        console.error('Admin Google token verification failed:', err);
+        return res
+          .status(401)
+          .json({ error: 'Google sign-in token could not be verified.' });
+      }
+
+      if (!decoded.email || decoded.email_verified !== true) {
+        return res.status(403).json({
+          error: 'Google account must have a verified email address.',
+        });
+      }
+
+      try {
+        const envAdmin = getEnvAdminCredentials();
+        if (envAdmin) {
+          if (!isAuthorizedOwnerEmail(decoded.email, envAdmin.email)) {
+            return res.status(403).json({
+              error:
+                'This Google account is not authorized as the store owner.',
+            });
+          }
+          const token = signSessionToken({
+            sub: 0,
+            email: envAdmin.email,
+            displayName: decoded.name || 'Store Owner',
+            role: 'admin',
+          });
+          return res.json({
+            token,
+            admin: {
+              id: 0,
+              email: envAdmin.email,
+              displayName: decoded.name || 'Store Owner',
+              role: 'admin',
+            },
+          });
+        }
+
+        const primaryAdmin = await getPrimaryAdminAccount();
+        if (!primaryAdmin) {
+          return res.status(403).json({
+            error:
+              'Please configure the owner email and password first before using Google sign-in.',
+          });
+        }
+
+        if (!isAuthorizedOwnerEmail(decoded.email, primaryAdmin.email)) {
+          return res.status(403).json({
+            error: 'This Google account is not authorized as the store owner.',
+          });
+        }
+
+        const token = signSessionToken({
+          sub: primaryAdmin.id,
+          email: primaryAdmin.email,
+          displayName: primaryAdmin.displayName,
+          role: 'admin',
+        });
+
+        return res.json({
+          token,
+          admin: {
+            id: primaryAdmin.id,
+            email: primaryAdmin.email,
+            displayName: primaryAdmin.displayName,
+            role: 'admin',
+          },
+        });
+      } catch (err) {
+        console.error('Admin Google login DB error:', err);
+        return res
+          .status(500)
+          .json({ error: 'Unable to verify owner authorization.' });
+      }
+    }
+  );
+
   // =========================================================================
   // PROTECTED ADMIN APIs (Products, Categories, Offers, Orders, POS, Analytics)
   // =========================================================================
@@ -366,15 +560,23 @@ async function startServer() {
         const [
           prods,
           cats,
+          allCombos,
+          allRates,
+          allBanners,
           allOrders,
           allCoupons,
+          allCustomers,
           settings,
           analytics,
         ] = await Promise.all([
           listAllAdminProducts(),
           listCategories(false),
+          listCombos(false),
+          listDeliveryRates(false),
+          listBanners(false),
           listAllAdminOrders(),
           listCoupons(false),
+          listAdminCustomersWithStats(),
           getStoreSettings(),
           getAdminAnalytics(),
         ]);
@@ -382,8 +584,12 @@ async function startServer() {
         res.json({
           products: prods,
           categories: cats,
+          combos: allCombos,
+          deliveryRates: allRates,
+          banners: allBanners,
           orders: allOrders,
           coupons: allCoupons,
+          customers: allCustomers,
           settings,
           analytics,
         });
@@ -557,7 +763,32 @@ async function startServer() {
     }
   );
 
-  // Category Management
+  // Quick Inventory Stock Adjustment
+  app.patch(
+    '/api/admin/inventory/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      const stockCount = Number(req.body?.stockCount);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid product ID.' });
+      }
+      if (!Number.isInteger(stockCount) || stockCount < 0) {
+        return res.status(400).json({ error: 'Stock must be 0 or greater.' });
+      }
+      try {
+        const updated = await adjustProductStock(id, stockCount);
+        if (!updated) {
+          return res.status(404).json({ error: 'Product not found.' });
+        }
+        res.json({ product: updated });
+      } catch {
+        res.status(500).json({ error: 'Unable to update stock.' });
+      }
+    }
+  );
+
+  // Category & Subcategory Management
   app.post(
     '/api/admin/categories',
     requireAdmin,
@@ -567,6 +798,15 @@ async function startServer() {
       const gender =
         typeof req.body?.gender === 'string'
           ? req.body.gender.trim().toUpperCase()
+          : '';
+      const parentId =
+        req.body?.parentId && Number.isInteger(Number(req.body.parentId))
+          ? Number(req.body.parentId)
+          : null;
+      const imageUrl =
+        typeof req.body?.imageUrl === 'string' &&
+        isValidImageUrl(req.body.imageUrl)
+          ? req.body.imageUrl.trim()
           : '';
       const sortOrder = Number(req.body?.sortOrder ?? 50);
 
@@ -584,6 +824,8 @@ async function startServer() {
         const created = await createCategory({
           name,
           gender,
+          parentId,
+          imageUrl,
           sortOrder: Number.isFinite(sortOrder) ? sortOrder : 50,
         });
         res.status(201).json({ category: created });
@@ -609,6 +851,17 @@ async function startServer() {
         if (typeof req.body?.gender === 'string') {
           const g = req.body.gender.trim().toUpperCase();
           if (isValidGender(g)) payload.gender = g;
+        }
+        if (req.body?.parentId !== undefined) {
+          payload.parentId =
+            req.body.parentId && Number.isInteger(Number(req.body.parentId))
+              ? Number(req.body.parentId)
+              : null;
+        }
+        if (typeof req.body?.imageUrl === 'string') {
+          payload.imageUrl = isValidImageUrl(req.body.imageUrl)
+            ? req.body.imageUrl.trim()
+            : '';
         }
         if (req.body?.sortOrder !== undefined) {
           payload.sortOrder = Number(req.body.sortOrder);
@@ -647,7 +900,258 @@ async function startServer() {
     }
   );
 
-  // Store Settings & Offers / Coupons
+  // Combo Offers Management
+  app.post(
+    '/api/admin/combos',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      try {
+        const name =
+          typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+        const description =
+          typeof req.body?.description === 'string'
+            ? req.body.description.trim()
+            : '';
+        const imageUrl =
+          typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+        const items = Array.isArray(req.body?.items) ? req.body.items : [];
+        const comboPriceInr = Number(req.body?.comboPriceInr);
+        const sizes = Array.isArray(req.body?.sizes)
+          ? req.body.sizes.map(String).filter(Boolean)
+          : ['S', 'M', 'L', 'XL'];
+        const colors = Array.isArray(req.body?.colors)
+          ? req.body.colors.map(String).filter(Boolean)
+          : ['Assorted Pack'];
+        const stockCount = Number(req.body?.stockCount ?? 20);
+
+        if (name.length < 3) {
+          return res
+            .status(400)
+            .json({ error: 'Combo name must be at least 3 characters.' });
+        }
+        if (!isValidImageUrl(imageUrl)) {
+          return res
+            .status(400)
+            .json({ error: 'Provide a valid image URL for the combo.' });
+        }
+        if (items.length < 2) {
+          return res
+            .status(400)
+            .json({ error: 'Include at least 2 items inside a combo offer.' });
+        }
+        if (!Number.isFinite(comboPriceInr) || comboPriceInr < 50) {
+          return res
+            .status(400)
+            .json({ error: 'Combo price must be at least ₹50.' });
+        }
+
+        const created = await createCombo({
+          name,
+          description: description || `${name} curated pack by Affordable Wear`,
+          imageUrl,
+          items: items.map((it: Record<string, unknown>) => ({
+            productId: it?.productId ? Number(it.productId) : null,
+            name: String(it?.name || 'Item').trim(),
+            individualPriceInr: Math.max(0, Number(it?.individualPriceInr || 0)),
+          })),
+          comboPriceInr,
+          sizes,
+          colors,
+          stockCount: Number.isFinite(stockCount) ? stockCount : 20,
+        });
+        res.status(201).json({ combo: created });
+      } catch {
+        res.status(500).json({ error: 'Unable to create combo offer.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/combos/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid combo ID.' });
+      }
+      try {
+        const updated = await updateCombo(id, req.body ?? {});
+        if (!updated) {
+          return res.status(404).json({ error: 'Combo not found.' });
+        }
+        res.json({ combo: updated });
+      } catch {
+        res.status(500).json({ error: 'Unable to update combo.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/combos/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid combo ID.' });
+      }
+      try {
+        const deleted = await deleteCombo(id);
+        if (!deleted) {
+          return res.status(404).json({ error: 'Combo not found.' });
+        }
+        res.json({ deletedId: deleted.id });
+      } catch {
+        res.status(500).json({ error: 'Unable to delete combo.' });
+      }
+    }
+  );
+
+  // Delivery Settings (State-Based Flat Shipping Matrix)
+  app.post(
+    '/api/admin/delivery-rates',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const stateName =
+        typeof req.body?.stateName === 'string' ? req.body.stateName.trim() : '';
+      const chargeInr = Number(req.body?.chargeInr);
+      if (stateName.length < 2) {
+        return res.status(400).json({ error: 'Enter a valid state name.' });
+      }
+      if (!Number.isFinite(chargeInr) || chargeInr < 0) {
+        return res.status(400).json({ error: 'Delivery charge must be ₹0 or more.' });
+      }
+      try {
+        const rate = await upsertDeliveryRate({
+          stateName,
+          chargeInr,
+          isDefaultOther: Boolean(req.body?.isDefaultOther),
+          isActive: req.body?.isActive === undefined ? true : Boolean(req.body.isActive),
+        });
+        res.status(201).json({ rate });
+      } catch {
+        res.status(500).json({ error: 'Unable to save delivery rate.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/delivery-rates/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid delivery rate ID.' });
+      }
+      try {
+        const updated = await updateDeliveryRateById(id, {
+          ...(typeof req.body?.stateName === 'string'
+            ? { stateName: req.body.stateName }
+            : {}),
+          ...(req.body?.chargeInr !== undefined
+            ? { chargeInr: Number(req.body.chargeInr) }
+            : {}),
+          ...(req.body?.isActive !== undefined
+            ? { isActive: Boolean(req.body.isActive) }
+            : {}),
+        });
+        if (!updated) {
+          return res.status(404).json({ error: 'Delivery rate not found.' });
+        }
+        res.json({ rate: updated });
+      } catch {
+        res.status(500).json({ error: 'Unable to update delivery rate.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/delivery-rates/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid delivery rate ID.' });
+      }
+      try {
+        await deleteDeliveryRate(id);
+        res.json({ deletedId: id });
+      } catch {
+        res.status(500).json({ error: 'Unable to delete delivery rate.' });
+      }
+    }
+  );
+
+  // Website Banners Management
+  app.post(
+    '/api/admin/banners',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const title =
+        typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      const imageUrl =
+        typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+      if (title.length < 3) {
+        return res.status(400).json({ error: 'Banner title is required.' });
+      }
+      if (!isValidImageUrl(imageUrl)) {
+        return res.status(400).json({ error: 'Valid banner image URL required.' });
+      }
+      try {
+        const banner = await createBanner({
+          title,
+          subtitle: req.body?.subtitle,
+          badgeText: req.body?.badgeText,
+          ctaLabel: req.body?.ctaLabel,
+          ctaRoute: req.body?.ctaRoute,
+          imageUrl,
+          placement: req.body?.placement === 'PROMO' ? 'PROMO' : 'HERO',
+          sortOrder: Number(req.body?.sortOrder ?? 10),
+        });
+        res.status(201).json({ banner });
+      } catch {
+        res.status(500).json({ error: 'Unable to create banner.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/banners/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid banner ID.' });
+      }
+      try {
+        const updated = await updateBanner(id, req.body ?? {});
+        if (!updated) {
+          return res.status(404).json({ error: 'Banner not found.' });
+        }
+        res.json({ banner: updated });
+      } catch {
+        res.status(500).json({ error: 'Unable to update banner.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/banners/:id',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid banner ID.' });
+      }
+      try {
+        await deleteBanner(id);
+        res.json({ deletedId: id });
+      } catch {
+        res.status(500).json({ error: 'Unable to delete banner.' });
+      }
+    }
+  );
+
+  // Store Settings (UPI Merchant Details, Store Info & Announcement Banner)
   app.patch(
     '/api/admin/settings',
     requireAdmin,
@@ -657,30 +1161,27 @@ async function startServer() {
           ...(typeof req.body?.announcementText === 'string'
             ? { announcementText: req.body.announcementText.trim() }
             : {}),
-          ...(req.body?.codEnabled !== undefined
-            ? { codEnabled: Boolean(req.body.codEnabled) }
-            : {}),
-          ...(req.body?.freeShippingThresholdInr !== undefined
-            ? {
-                freeShippingThresholdInr: Math.max(
-                  0,
-                  Math.round(Number(req.body.freeShippingThresholdInr))
-                ),
-              }
-            : {}),
-          ...(req.body?.deliveryChargeInr !== undefined
-            ? {
-                deliveryChargeInr: Math.max(
-                  0,
-                  Math.round(Number(req.body.deliveryChargeInr))
-                ),
-              }
-            : {}),
           ...(typeof req.body?.storePhone === 'string'
             ? { storePhone: req.body.storePhone.trim() }
             : {}),
           ...(typeof req.body?.whatsappNumber === 'string'
             ? { whatsappNumber: req.body.whatsappNumber.trim() }
+            : {}),
+          ...(typeof req.body?.businessEmail === 'string'
+            ? { businessEmail: req.body.businessEmail.trim() }
+            : {}),
+          ...(typeof req.body?.instagramUrl === 'string'
+            ? { instagramUrl: req.body.instagramUrl.trim() }
+            : {}),
+          ...(typeof req.body?.storeAddress === 'string'
+            ? { storeAddress: req.body.storeAddress.trim() }
+            : {}),
+          ...(typeof req.body?.upiId === 'string' && req.body.upiId.trim()
+            ? { upiId: req.body.upiId.trim() }
+            : {}),
+          ...(typeof req.body?.upiPayeeName === 'string' &&
+          req.body.upiPayeeName.trim()
+            ? { upiPayeeName: req.body.upiPayeeName.trim() }
             : {}),
           ...(typeof req.body?.storeHours === 'string'
             ? { storeHours: req.body.storeHours.trim() }
@@ -973,18 +1474,29 @@ async function startServer() {
   app.post(
     '/api/customer/auth/firebase-google',
     async (req: Request, res: Response) => {
+      const idToken =
+        typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+      if (!idToken) {
+        return res.status(400).json({ error: 'Missing Google ID token.' });
+      }
+
+      let decoded;
       try {
-        const idToken =
-          typeof req.body?.idToken === 'string' ? req.body.idToken : '';
-        if (!idToken) {
-          return res.status(400).json({ error: 'Missing Google ID token.' });
-        }
-        const decoded = await adminAuth.verifyIdToken(idToken);
-        if (!decoded.email) {
-          return res
-            .status(400)
-            .json({ error: 'Google account has no verified email.' });
-        }
+        decoded = await adminAuth.verifyIdToken(idToken);
+      } catch (err) {
+        console.error('Customer Google token verification failed:', err);
+        return res
+          .status(401)
+          .json({ error: 'Google sign-in verification failed.' });
+      }
+
+      if (!decoded.email) {
+        return res
+          .status(400)
+          .json({ error: 'Google account has no verified email.' });
+      }
+
+      try {
         const customer = await upsertGoogleCustomer({
           firebaseUid: decoded.uid,
           email: decoded.email,
@@ -1008,8 +1520,11 @@ async function startServer() {
             role: 'customer',
           },
         });
-      } catch {
-        res.status(401).json({ error: 'Google sign-in verification failed.' });
+      } catch (err) {
+        console.error('Customer Google account upsert failed:', err);
+        res
+          .status(500)
+          .json({ error: 'Unable to complete Google sign-in right now.' });
       }
     }
   );
@@ -1193,11 +1708,95 @@ async function startServer() {
     }
   );
 
+  // UPI Payment Intent & QR Code Generation (Server-Authoritative Amount + State Delivery)
+  app.post(
+    '/api/customer/orders/upi-intent',
+    requireVerifiedCustomer,
+    async (req: CustomerRequest, res: Response) => {
+      try {
+        const shippingState =
+          typeof req.body?.shippingState === 'string'
+            ? req.body.shippingState.trim()
+            : '';
+        const couponCode =
+          typeof req.body?.couponCode === 'string'
+            ? req.body.couponCode.trim()
+            : '';
+        const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+        if (!shippingState) {
+          return res.status(400).json({ error: 'Select your delivery state.' });
+        }
+        if (rawItems.length === 0) {
+          return res.status(400).json({ error: 'Your cart is empty.' });
+        }
+
+        const parsedItems = rawItems.map((item: Record<string, unknown>) => ({
+          itemType: (item?.itemType === 'COMBO' ? 'COMBO' : 'PRODUCT') as
+            | 'PRODUCT'
+            | 'COMBO',
+          productId: item?.productId ? Number(item.productId) : null,
+          comboId: item?.comboId ? Number(item.comboId) : null,
+          selectedSize: String(item?.selectedSize || '').trim(),
+          selectedColor: String(item?.selectedColor || '').trim(),
+          quantity: Number(item?.quantity),
+        }));
+
+        const [quote, settings] = await Promise.all([
+          calculateOrderQuote({
+            shippingState,
+            couponCode,
+            items: parsedItems,
+          }),
+          getStoreSettings(),
+        ]);
+
+        const referenceId = `AW${Date.now().toString(36).toUpperCase()}`;
+        const upiUri = buildUpiPaymentUri({
+          upiId: settings.upiId || 'awtenkasi@okicici',
+          payeeName: settings.upiPayeeName || 'Affordable Wear',
+          amountInr: quote.totalInr,
+          transactionNote: `Affordable Wear Order (${shippingState})`,
+          trRef: referenceId,
+        });
+        const qrDataUrl = await QRCode.toDataURL(upiUri, {
+          width: 240,
+          margin: 1,
+          color: { dark: '#09090B', light: '#FFFFFF' },
+        });
+
+        res.json({
+          ...quote,
+          merchantUpiId: settings.upiId || 'awtenkasi@okicici',
+          payeeName: settings.upiPayeeName || 'Affordable Wear',
+          upiUri,
+          qrDataUrl,
+          referenceId,
+        });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.startsWith('ORDER_VALIDATION:')
+        ) {
+          return res
+            .status(400)
+            .json({ error: error.message.replace('ORDER_VALIDATION:', '') });
+        }
+        res.status(500).json({ error: 'Unable to generate UPI payment QR.' });
+      }
+    }
+  );
+
+  // UPI-ONLY Customer Order Creation
   app.post(
     '/api/customer/orders',
     requireVerifiedCustomer,
     async (req: CustomerRequest, res: Response) => {
       try {
+        const customerName =
+          typeof req.body?.customerName === 'string' &&
+          req.body.customerName.trim().length >= 2
+            ? req.body.customerName.trim()
+            : req.customer!.fullName;
         const shippingAddress =
           typeof req.body?.shippingAddress === 'string'
             ? req.body.shippingAddress.trim()
@@ -1205,6 +1804,14 @@ async function startServer() {
         const shippingCity =
           typeof req.body?.shippingCity === 'string'
             ? req.body.shippingCity.trim()
+            : '';
+        const shippingDistrict =
+          typeof req.body?.shippingDistrict === 'string'
+            ? req.body.shippingDistrict.trim()
+            : '';
+        const shippingState =
+          typeof req.body?.shippingState === 'string'
+            ? req.body.shippingState.trim()
             : '';
         const shippingPostalCode =
           typeof req.body?.shippingPostalCode === 'string'
@@ -1215,16 +1822,23 @@ async function startServer() {
         const paymentMethodRaw =
           typeof req.body?.paymentMethod === 'string'
             ? req.body.paymentMethod.trim().toUpperCase()
-            : 'UPI';
-        const paymentMethod = (PAYMENT_METHODS as readonly string[]).includes(
-          paymentMethodRaw
-        )
-          ? (paymentMethodRaw as 'UPI' | 'RAZORPAY' | 'COD')
-          : 'UPI';
+            : '';
+
+        if (paymentMethodRaw !== 'UPI') {
+          return res.status(400).json({
+            error:
+              'Only UPI payments are accepted on Affordable Wear. Cash on Delivery and Cards are disabled.',
+          });
+        }
+
         const paymentRef =
           typeof req.body?.paymentRef === 'string'
             ? req.body.paymentRef.trim()
             : '';
+        const expectedTotalInr =
+          req.body?.expectedTotalInr !== undefined
+            ? Number(req.body.expectedTotalInr)
+            : undefined;
         const couponCode =
           typeof req.body?.couponCode === 'string'
             ? req.body.couponCode.trim()
@@ -1234,12 +1848,14 @@ async function startServer() {
         if (
           shippingAddress.length < 5 ||
           shippingCity.length < 2 ||
-          shippingPostalCode.length < 4 ||
-          phone.length < 8
+          shippingDistrict.length < 2 ||
+          shippingState.length < 2 ||
+          shippingPostalCode.length < 5 ||
+          phone.length < 10
         ) {
           return res.status(400).json({
             error:
-              'Complete delivery address, city, PIN code, and phone number are required.',
+              'Complete House Address, City, District, State, PIN Code, and 10-digit Mobile Number are required.',
           });
         }
         if (rawItems.length === 0) {
@@ -1247,16 +1863,26 @@ async function startServer() {
         }
 
         const parsedItems = rawItems.map((item: Record<string, unknown>) => ({
-          productId: Number(item?.productId),
+          itemType: (item?.itemType === 'COMBO' ? 'COMBO' : 'PRODUCT') as
+            | 'PRODUCT'
+            | 'COMBO',
+          productId: item?.productId ? Number(item.productId) : null,
+          comboId: item?.comboId ? Number(item.comboId) : null,
           selectedSize: String(item?.selectedSize || '').trim(),
           selectedColor: String(item?.selectedColor || '').trim(),
           quantity: Number(item?.quantity),
         }));
 
         for (const item of parsedItems) {
+          const hasRef =
+            (item.itemType === 'COMBO' &&
+              Number.isInteger(item.comboId) &&
+              Number(item.comboId) > 0) ||
+            (item.itemType === 'PRODUCT' &&
+              Number.isInteger(item.productId) &&
+              Number(item.productId) > 0);
           if (
-            !Number.isInteger(item.productId) ||
-            item.productId <= 0 ||
+            !hasRef ||
             !Number.isInteger(item.quantity) ||
             item.quantity <= 0 ||
             !item.selectedSize ||
@@ -1271,13 +1897,16 @@ async function startServer() {
         const order = await createCustomerOrder({
           customerId: req.customer!.sub,
           customerEmail: req.customer!.email,
-          customerName: req.customer!.fullName,
+          customerName,
           shippingAddress,
           shippingCity,
+          shippingDistrict,
+          shippingState,
           shippingPostalCode,
           phone,
-          paymentMethod,
+          paymentMethod: 'UPI',
           paymentRef,
+          expectedTotalInr,
           couponCode,
           items: parsedItems,
         });
@@ -1342,6 +1971,10 @@ async function startServer() {
       }
     }
   );
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
   // =========================================================================
   // VITE / STATIC SERVING

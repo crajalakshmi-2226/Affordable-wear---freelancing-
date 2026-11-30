@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { OFFICIAL_LOGO_URL } from '../lib/commerce';
 import type { AppRoute } from '../types';
 
 interface CustomerAuthViewProps {
@@ -28,7 +29,6 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
     resendCustomerVerification,
   } = useAuth();
 
-  // Ask "Customer Login or Owner Login" as soon as entering /login
   const [selectedPortal, setSelectedPortal] = useState<'choose' | 'customer'>(
     mode === 'signup' ? 'customer' : 'choose'
   );
@@ -110,21 +110,27 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
     }
   };
 
-  // Unverified email step
   if (customer && !customer.emailVerified) {
     return (
       <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
-        <div className="w-full max-w-md bg-white border border-zinc-200 p-8 space-y-5">
-          <div className="space-y-1.5 border-b border-zinc-100 pb-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-600">
-              <MailCheck className="w-4 h-4 text-zinc-950" />
+        <div className="w-full max-w-md bg-white border border-zinc-200 border-t-4 border-t-red-700 p-8 space-y-5">
+          <div className="flex justify-center">
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Affordable Wear Logo"
+              className="w-16 h-16 object-contain rounded-full border border-zinc-200"
+            />
+          </div>
+          <div className="space-y-1.5 border-b border-zinc-100 pb-4 text-center">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-700">
+              <MailCheck className="w-4 h-4" />
               <span>Email Verification</span>
             </div>
             <h1 className="font-display text-2xl font-bold text-zinc-950">
               Verify Your Customer Account
             </h1>
             <p className="text-xs text-zinc-600">
-              Verify <strong>{customer.email}</strong> to unlock checkout and
+              Verify <strong>{customer.email}</strong> to unlock UPI checkout and
               saved delivery addresses.
             </p>
           </div>
@@ -159,12 +165,12 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               value={verificationCode}
               onChange={(e) => setVerificationCode(e.target.value)}
               placeholder="Paste verification code"
-              className="w-full h-11 px-3 text-sm font-mono border border-zinc-300 focus:outline-none focus:border-zinc-950"
+              className="w-full h-11 px-3 text-sm font-mono border border-zinc-300 focus:outline-none focus:border-red-700"
             />
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-11 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-800 cursor-pointer"
+              className="w-full h-11 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 cursor-pointer"
             >
               {submitting ? 'Verifying...' : 'Confirm Verification'}
             </button>
@@ -190,9 +196,17 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
   if (selectedPortal === 'choose' && mode === 'login') {
     return (
       <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
-        <div className="w-full max-w-xl bg-white border border-zinc-200 p-8 sm:p-10 space-y-6">
+        <div className="w-full max-w-xl bg-white border border-zinc-200 border-t-4 border-t-red-700 p-8 sm:p-10 space-y-6">
+          <div className="flex justify-center">
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Affordable Wear Official Logo"
+              className="w-20 h-20 object-contain rounded-full border border-zinc-200"
+            />
+          </div>
+
           <div className="space-y-2 border-b border-zinc-100 pb-5 text-center">
-            <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">
+            <span className="text-[11px] font-mono uppercase tracking-widest text-red-700 font-bold">
               Affordable Wear · Account Access
             </span>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
@@ -211,9 +225,9 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                 setError(null);
                 setSelectedPortal('customer');
               }}
-              className="group text-left p-6 border-2 border-zinc-200 hover:border-zinc-950 bg-white transition-colors space-y-3 cursor-pointer"
+              className="group text-left p-6 border-2 border-zinc-200 hover:border-red-700 bg-white transition-colors space-y-3 cursor-pointer"
             >
-              <div className="w-10 h-10 bg-zinc-950 text-white flex items-center justify-center">
+              <div className="w-10 h-10 bg-red-700 text-white flex items-center justify-center">
                 <ShoppingBag className="w-5 h-5" />
               </div>
               <div className="space-y-1">
@@ -225,7 +239,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                   track your orders.
                 </p>
               </div>
-              <span className="inline-block text-xs font-bold uppercase tracking-wider text-zinc-950 group-hover:underline underline-offset-4">
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-red-700 group-hover:underline underline-offset-4">
                 Continue as Customer →
               </span>
             </button>
@@ -240,11 +254,11 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               </div>
               <div className="space-y-1">
                 <h2 className="font-display text-lg font-bold text-zinc-950 flex items-center gap-1.5">
-                  Owner Login <Lock className="w-3.5 h-3.5 text-zinc-500" />
+                  Owner Login <Lock className="w-3.5 h-3.5 text-red-700" />
                 </h2>
                 <p className="text-xs text-zinc-600 leading-relaxed">
-                  Private shop owner dashboard for products, categories, offers,
-                  orders & Tenkasi POS.
+                  Private shop owner dashboard for products, combos, offers,
+                  UPI &amp; delivery settings, orders &amp; Tenkasi POS.
                 </p>
               </div>
               <span className="inline-block text-xs font-bold uppercase tracking-wider text-zinc-950 group-hover:underline underline-offset-4">
@@ -264,7 +278,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
             <button
               type="button"
               onClick={() => navigate('/signup')}
-              className="font-semibold text-zinc-950 hover:underline underline-offset-4 cursor-pointer"
+              className="font-semibold text-red-700 hover:underline underline-offset-4 cursor-pointer"
             >
               New Customer? Create Account
             </button>
@@ -276,13 +290,21 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
 
   return (
     <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
-      <div className="w-full max-w-md bg-white border border-zinc-200 p-8 space-y-6">
+      <div className="w-full max-w-md bg-white border border-zinc-200 border-t-4 border-t-red-700 p-8 space-y-6">
+        <div className="flex justify-center">
+          <img
+            src={OFFICIAL_LOGO_URL}
+            alt="Affordable Wear Official Logo"
+            className="w-16 h-16 object-contain rounded-full border border-zinc-200"
+          />
+        </div>
+
         {/* Role Switcher Bar */}
         <div className="grid grid-cols-2 border border-zinc-200 bg-zinc-50 p-1 text-xs font-bold uppercase tracking-wider">
           <button
             type="button"
             onClick={() => setSelectedPortal('customer')}
-            className="py-2 bg-zinc-950 text-white cursor-pointer"
+            className="py-2 bg-red-700 text-white cursor-pointer"
           >
             Customer Login
           </button>
@@ -298,7 +320,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
         <div className="space-y-1.5 border-b border-zinc-100 pb-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              <ShieldCheck className="w-4 h-4 text-zinc-950" />
+              <ShieldCheck className="w-4 h-4 text-red-700" />
               <span>Affordable Wear Customer Account</span>
             </div>
             {mode === 'login' && (
@@ -346,7 +368,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Karthik Raj"
-                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
               />
             </div>
           )}
@@ -366,7 +388,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+              className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
             />
           </div>
 
@@ -385,14 +407,14 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Min 8 chars with letters & numbers"
-              className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+              className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-11 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-800 disabled:bg-zinc-400 cursor-pointer"
+            className="w-full h-11 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 disabled:bg-zinc-400 cursor-pointer"
           >
             {submitting
               ? 'Please wait...'
@@ -416,7 +438,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
           onClick={handleGoogle}
           className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 flex items-center justify-center gap-2 cursor-pointer"
         >
-          <CheckCircle2 className="w-4 h-4 text-zinc-700" />
+          <CheckCircle2 className="w-4 h-4 text-red-700" />
           <span>Continue with Google</span>
         </button>
 
@@ -431,7 +453,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                   setSelectedPortal('customer');
                   navigate('/login');
                 }}
-                className="font-semibold text-zinc-950 underline underline-offset-4 cursor-pointer"
+                className="font-semibold text-red-700 underline underline-offset-4 cursor-pointer"
               >
                 Sign In
               </button>
@@ -445,7 +467,7 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
                   setError(null);
                   navigate('/signup');
                 }}
-                className="font-semibold text-zinc-950 underline underline-offset-4 cursor-pointer"
+                className="font-semibold text-red-700 underline underline-offset-4 cursor-pointer"
               >
                 Create Account
               </button>

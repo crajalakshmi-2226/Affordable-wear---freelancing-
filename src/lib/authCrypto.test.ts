@@ -4,6 +4,8 @@ import {
   createEmailVerificationToken,
   hashPassword,
   hashVerificationToken,
+  isAuthorizedOwnerEmail,
+  normalizeEnvEmail,
   signSessionToken,
   verifyPassword,
   verifySessionToken,
@@ -47,4 +49,12 @@ test('email verification tokens match SHA-256 hash', () => {
   const { rawToken, tokenHash, expiresAt } = createEmailVerificationToken();
   assert.equal(hashVerificationToken(rawToken), tokenHash);
   assert.ok(expiresAt.getTime() > Date.now());
+});
+
+test('normalizeEnvEmail and isAuthorizedOwnerEmail enforce exact owner matching', () => {
+  assert.equal(normalizeEnvEmail('  "Owner@Store.COM"  '), 'owner@store.com');
+  assert.equal(isAuthorizedOwnerEmail('Owner@Store.com', '"owner@store.com"'), true);
+  assert.equal(isAuthorizedOwnerEmail('customer@store.com', 'owner@store.com'), false);
+  assert.equal(isAuthorizedOwnerEmail('', 'owner@store.com'), false);
+  assert.equal(isAuthorizedOwnerEmail('owner@store.com', ''), false);
 });

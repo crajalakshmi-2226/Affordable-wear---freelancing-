@@ -9,6 +9,7 @@ import {
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
+import { OFFICIAL_LOGO_URL } from '../lib/commerce';
 import type { AppRoute } from '../types';
 
 interface NavbarProps {
@@ -31,7 +32,9 @@ export function Navbar({
     { label: 'Men', route: '/men' },
     { label: 'Collections', route: '/collections' },
     { label: 'New Arrivals', route: '/new-arrivals' },
-    { label: 'Offers', route: '/offers', accent: true },
+    { label: 'Combo Offers', route: '/combos', accent: true },
+    { label: 'Special Offers', route: '/offers', accent: true },
+    { label: 'Track Order', route: '/track-order' },
   ];
 
   const handleNav = (route: AppRoute) => {
@@ -40,21 +43,21 @@ export function Navbar({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-zinc-200">
-      {/* Promotional Announcement Bar (Admin-editable) */}
-      <div className="bg-zinc-950 text-white text-[11px] font-medium tracking-wide py-2 px-4 text-center">
+    <header className="sticky top-0 z-40 bg-white border-b-2 border-zinc-950 shadow-xs">
+      {/* Promotional Announcement Bar — Official Crimson Red */}
+      <div className="bg-red-700 text-white text-[11px] font-semibold tracking-wide py-2 px-4 text-center">
         <p className="truncate max-w-6xl mx-auto">
           {settings.announcementText}
         </p>
       </div>
 
       {/* Main Single-Row Header */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 xl:gap-5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden p-1.5 -ml-1 text-zinc-900 hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="xl:hidden p-1.5 -ml-1 text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0"
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -63,18 +66,29 @@ export function Navbar({
           <button
             type="button"
             onClick={() => handleNav('/')}
-            className="flex items-center text-left cursor-pointer group shrink-0"
+            className="flex items-center gap-2 text-left cursor-pointer group shrink-0"
+            aria-label="Affordable Wear Home"
           >
-            <span className="font-display text-sm sm:text-xl font-bold tracking-tight uppercase text-zinc-950 whitespace-nowrap">
-              Affordable Wear
-            </span>
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Affordable Wear Official Logo"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-full border border-zinc-200 bg-white shrink-0"
+            />
+            <div className="leading-none">
+              <span className="block font-display text-[13px] sm:text-base font-extrabold tracking-tight uppercase text-zinc-950 whitespace-nowrap">
+                Affordable <span className="text-red-700">Wear</span>
+              </span>
+              <span className="hidden sm:block text-[9px] font-mono uppercase tracking-[0.16em] text-zinc-500 mt-0.5 whitespace-nowrap">
+                Tenkasi Flagship
+              </span>
+            </div>
           </button>
         </div>
 
         {/* Desktop Nav Links */}
         <nav
           aria-label="Primary Storefront Navigation"
-          className="hidden lg:flex items-center gap-6"
+          className="hidden xl:flex items-center justify-center gap-3 2xl:gap-4 min-w-0"
         >
           {navItems.map((item) => {
             const active =
@@ -86,12 +100,12 @@ export function Navbar({
                 key={item.route}
                 type="button"
                 onClick={() => handleNav(item.route)}
-                className={`text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-colors py-1 border-b-2 cursor-pointer ${
+                className={`text-[11px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors py-1.5 border-b-2 cursor-pointer ${
                   active
-                    ? 'text-zinc-950 border-zinc-950'
+                    ? 'text-red-700 border-red-700'
                     : item.accent
-                      ? 'text-red-600 border-transparent hover:border-red-600'
-                      : 'text-zinc-600 border-transparent hover:text-zinc-950'
+                      ? 'text-red-700 border-transparent hover:border-red-700'
+                      : 'text-zinc-700 border-transparent hover:text-zinc-950 hover:border-zinc-950'
                 }`}
               >
                 {item.label}
@@ -101,11 +115,11 @@ export function Navbar({
         </nav>
 
         {/* Action Cluster */}
-        <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onOpenSearch}
-            className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-2 text-xs font-medium text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 p-1.5 sm:px-2 sm:py-2 text-xs font-semibold text-zinc-800 hover:text-red-700 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
             aria-label="Search products"
           >
             <Search className="w-4 h-4" aria-hidden="true" />
@@ -115,13 +129,13 @@ export function Navbar({
           <button
             type="button"
             onClick={() => handleNav('/wishlist')}
-            className="relative flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-2 text-xs font-medium text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
+            className="relative flex items-center gap-1 p-1.5 sm:px-2 sm:py-2 text-xs font-semibold text-zinc-800 hover:text-red-700 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
             aria-label="Wishlist"
           >
             <Heart className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden md:inline">Wishlist</span>
+            <span className="hidden lg:inline">Wishlist</span>
             {wishlistIds.length > 0 && (
-              <span className="text-[11px] font-bold text-zinc-950 tabular-nums">
+              <span className="text-[11px] font-bold text-red-700 tabular-nums">
                 ({wishlistIds.length})
               </span>
             )}
@@ -130,17 +144,17 @@ export function Navbar({
           <button
             type="button"
             onClick={() => handleNav(customer ? '/account' : '/login')}
-            className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-2 text-xs font-medium text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 p-1.5 sm:px-2 sm:py-2 text-xs font-semibold text-zinc-800 hover:text-red-700 hover:bg-zinc-100 whitespace-nowrap cursor-pointer"
             aria-label="My Account"
           >
             <User className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">My Account</span>
+            <span className="hidden lg:inline">Account</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsBagOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-zinc-950 text-white text-xs font-semibold uppercase tracking-wider hover:bg-zinc-800 transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 transition-colors whitespace-nowrap cursor-pointer"
             aria-label={`Cart (${pricing.totalUnits} items)`}
           >
             <ShoppingBag className="w-4 h-4" aria-hidden="true" />
@@ -152,18 +166,18 @@ export function Navbar({
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-zinc-200 bg-white px-4 py-4 space-y-1">
+        <div className="xl:hidden border-t border-zinc-200 bg-white px-4 py-4 space-y-1">
           {navItems.map((item) => (
             <button
               key={item.route}
               type="button"
               onClick={() => handleNav(item.route)}
-              className={`w-full text-left px-3 py-2.5 text-sm font-semibold uppercase tracking-wider ${
+              className={`w-full text-left px-3 py-2.5 text-sm font-bold uppercase tracking-wider ${
                 currentRoute === item.route
-                  ? 'bg-zinc-950 text-white'
+                  ? 'bg-red-700 text-white'
                   : item.accent
-                    ? 'text-red-600 hover:bg-zinc-50'
-                    : 'text-zinc-900 hover:bg-zinc-50'
+                    ? 'text-red-700 hover:bg-red-50'
+                    : 'text-zinc-950 hover:bg-zinc-50'
               }`}
             >
               {item.label}
@@ -172,15 +186,22 @@ export function Navbar({
           <div className="pt-2 mt-2 border-t border-zinc-100 flex items-center justify-between text-xs text-zinc-600 px-3">
             <button
               type="button"
-              onClick={() => handleNav('/orders')}
-              className="py-2 font-medium hover:text-zinc-950"
+              onClick={() => handleNav('/track-order')}
+              className="py-2 font-semibold hover:text-red-700"
             >
-              Track Orders
+              Track Order
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('/contact')}
+              className="py-2 font-semibold hover:text-red-700"
+            >
+              Tenkasi Store
             </button>
             <button
               type="button"
               onClick={() => handleNav(customer ? '/account' : '/login')}
-              className="py-2 font-medium hover:text-zinc-950"
+              className="py-2 font-semibold hover:text-red-700"
             >
               {customer ? customer.fullName : 'Sign In / Register'}
             </button>

@@ -35,6 +35,7 @@ interface AuthContextValue {
     email: string;
     password: string;
   }) => Promise<{ error?: string }>;
+  loginAdminWithGoogle: () => Promise<{ error?: string }>;
   claimAdmin: (params: {
     displayName: string;
     email: string;
@@ -84,12 +85,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [adminToken]
   );
 
-  const safeParseJson = async (res: Response) => {
-    try {
-      return await res.json();
-    } catch {
-      return {};
+  const safeParseJson = async (
+    res: Response
+  ): Promise<{ data: Record<string, any>; nonJson: boolean }> => {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { data: {}, nonJson: true };
     }
+    try {
+      const data = await res.json();
+      return { data: data && typeof data === 'object' ? data : {}, nonJson: false };
+    } catch {
+      return { data: {}, nonJson: true };
+    }
+  };
+
+  const formatFirebasePopupError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    const host =
+      typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+    if (code === 'auth/unauthorized-domain') {
+      return `Google Sign-In is not authorized for "${host}". Add "${host}" in Firebase Authentication -> Settings -> Authorized domains, or sign in with email and password above.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'Browser blocked the Google pop-up window. Please allow pop-ups or use email and password sign in above.';
+    }
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      return 'Google sign-in window was closed before finishing.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Google Sign-In provider is not enabled in Firebase Authentication yet.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Network error contacting Google authentication. Check your connection and try again.';
+    }
+    return 'Google sign-in could not complete. You can sign in or register with your email and password above.';
   };
 
   const registerCustomer = useCallback(
@@ -100,7 +137,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await safeParseJson(res);
+        const { data, nonJson } = await safeParseJson(res);
+        if (nonJson) {
+          return {
+            error:
+              'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          };
+        }
         if (!res.ok) {
           return { error: data.error || 'Registration failed.' };
         }
@@ -123,7 +166,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await safeParseJson(res);
+        const { data, nonJson } = await safeParseJson(res);
+        if (nonJson) {
+          return {
+            error:
+              'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          };
+        }
         if (!res.ok) {
           return { error: data.error || 'Sign in failed.' };
         }
@@ -153,7 +202,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await safeParseJson(res);
+      const { data, nonJson } = await safeParseJson(res);
+      if (nonJson) {
+        return {
+          error:
+            'Backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+        };
+      }
       if (!res.ok) {
         return { error: data.error || 'Google sign-in verification failed.' };
       }
@@ -162,29 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPendingVerificationToken(null);
       return {};
     } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code === 'auth/unauthorized-domain') {
-        return {
-          error:
-            'Google Sign-In is not enabled for this preview domain. Please sign in or create an account with email and password above.',
-        };
-      }
-      if (code === 'auth/popup-blocked') {
-        return {
-          error:
-            'Browser blocked the Google pop-up window. Please allow pop-ups or use email and password sign in above.',
-        };
-      }
-      if (code === 'auth/popup-closed-by-user') {
-        return { error: 'Google sign-in window was closed before finishing.' };
-      }
-      return {
-        error:
-          'Google sign-in could not complete. You can sign in or register with your email and password above.',
-      };
+      return { error: formatFirebasePopupError(err) };
     }
   }, []);
 
@@ -195,8 +228,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
       });
-      const data = await safeParseJson(res);
-      if (!res.ok) {
+      const { data, nonJson } = await safeParseJson(res);
+      if (nonJson || !res.ok) {
         return { error: data.error || 'Verification failed.' };
       }
       setCustomer(data.customer);
@@ -212,8 +245,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await customerFetch('/api/customer/auth/resend-verification', {
         method: 'POST',
       });
-      const data = await safeParseJson(res);
-      if (!res.ok) {
+      const { data, nonJson } = await safeParseJson(res);
+      if (nonJson || !res.ok) {
         return { error: data.error || 'Unable to resend verification.' };
       }
       if (data.verificationToken) {
@@ -236,8 +269,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           method: 'PATCH',
           body: JSON.stringify(params),
         });
-        const data = await safeParseJson(res);
-        if (!res.ok) {
+        const { data, nonJson } = await safeParseJson(res);
+        if (nonJson || !res.ok) {
           return { error: data.error || 'Unable to update profile.' };
         }
         setCustomer(data.customer);
@@ -263,7 +296,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await safeParseJson(res);
+        const { data, nonJson } = await safeParseJson(res);
+        if (nonJson) {
+          return {
+            error:
+              'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          };
+        }
         if (!res.ok) {
           return { error: data.error || 'Administrator sign in failed.' };
         }
@@ -277,6 +316,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const loginAdminWithGoogle = useCallback(async () => {
+    if (!auth || !googleAuthProvider) {
+      return {
+        error:
+          'Google Sign-In is unavailable in this browser session. Use Owner Email and Password above.',
+      };
+    }
+    try {
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const idToken = await cred.user.getIdToken();
+      const res = await fetch('/api/admin/auth/firebase-google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const { data, nonJson } = await safeParseJson(res);
+      if (nonJson) {
+        return {
+          error:
+            'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+        };
+      }
+      if (!res.ok) {
+        return {
+          error: data.error || 'Owner Google sign-in verification failed.',
+        };
+      }
+      setAdminToken(data.token);
+      setAdmin(data.admin);
+      return {};
+    } catch (err: unknown) {
+      return { error: formatFirebasePopupError(err) };
+    }
+  }, []);
+
   const claimAdmin = useCallback(
     async (params: {
       displayName: string;
@@ -289,7 +363,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
         });
-        const data = await safeParseJson(res);
+        const { data, nonJson } = await safeParseJson(res);
+        if (nonJson) {
+          return {
+            error:
+              'Owner portal backend API is unreachable on this domain. Please open the hosted App URL with backend access.',
+          };
+        }
         if (!res.ok) {
           return { error: data.error || 'Owner setup failed.' };
         }
@@ -325,6 +405,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         admin,
         adminToken,
         loginAdmin,
+        loginAdminWithGoogle,
         claimAdmin,
         logoutAdmin,
         adminFetch,

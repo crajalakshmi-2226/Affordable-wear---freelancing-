@@ -11,6 +11,7 @@ try {
     app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     googleAuthProvider = new GoogleAuthProvider();
+    googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
   }
 } catch {
   app = null;
@@ -18,4 +19,5 @@ try {
   googleAuthProvider = null;
 }
 
+export const isFirebaseConfigured = Boolean(auth && googleAuthProvider);
 export { auth, googleAuthProvider };

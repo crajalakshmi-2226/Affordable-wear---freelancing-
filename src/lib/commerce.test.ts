@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildUpiPaymentUri,
   calculateCartPricing,
+  calculateStateDeliveryCharge,
   computeDiscountPercent,
   formatInr,
   isValidImageUrl,
   isValidOrderStatus,
+  PAYMENT_METHODS,
   slugifyText,
   validateEmailFormat,
   validatePasswordStrength,
   validateProductPayload,
+  validateUpiTransactionRef,
 } from './commerce';
 
 test('computeDiscountPercent calculates actual owner discount percentage', () => {
@@ -18,28 +22,69 @@ test('computeDiscountPercent calculates actual owner discount percentage', () =>
   assert.equal(computeDiscountPercent(800, 400), 50);
 });
 
-test('calculateCartPricing computes MRP savings, coupons, and free shipping threshold', () => {
-  const underThreshold = calculateCartPricing({
+test('calculateStateDeliveryCharge returns flat ₹49 for Tamil Nadu and ₹80 for other states', () => {
+  assert.equal(calculateStateDeliveryCharge('Tamil Nadu'), 49);
+  assert.equal(calculateStateDeliveryCharge('tamil nadu '), 49);
+  assert.equal(calculateStateDeliveryCharge('Maharashtra'), 80);
+  assert.equal(calculateStateDeliveryCharge('Karnataka'), 80);
+  assert.equal(calculateStateDeliveryCharge('Kerala'), 80);
+
+  const customRates = [
+    { id: 1, stateName: 'Tamil Nadu', chargeInr: 49, isDefaultOther: false, isActive: true },
+    { id: 2, stateName: 'Kerala', chargeInr: 80, isDefaultOther: false, isActive: true },
+    { id: 3, stateName: 'Other States (India)', chargeInr: 80, isDefaultOther: true, isActive: true },
+  ];
+  assert.equal(calculateStateDeliveryCharge('Tamil Nadu', customRates), 49);
+  assert.equal(calculateStateDeliveryCharge('Delhi', customRates), 80);
+});
+
+test('calculateCartPricing computes MRP savings, coupons, and flat state delivery without free waiver or double charging', () => {
+  const tnOrder = calculateCartPricing({
     items: [{ originalPriceInr: 999, sellingPriceInr: 699, quantity: 1 }],
     couponDiscountPercent: 10,
-    freeShippingThresholdInr: 999,
-    deliveryChargeInr: 79,
+    shippingState: 'Tamil Nadu',
   });
-  assert.equal(underThreshold.mrpTotalInr, 999);
-  assert.equal(underThreshold.sellingSubtotalInr, 699);
-  assert.equal(underThreshold.productSavingsInr, 300);
-  assert.equal(underThreshold.couponDiscountInr, 70);
-  assert.equal(underThreshold.deliveryChargeInr, 79);
-  assert.equal(underThreshold.finalTotalInr, 708);
+  assert.equal(tnOrder.mrpTotalInr, 999);
+  assert.equal(tnOrder.sellingSubtotalInr, 699);
+  assert.equal(tnOrder.productSavingsInr, 300);
+  assert.equal(tnOrder.couponDiscountInr, 70);
+  assert.equal(tnOrder.deliveryChargeInr, 49);
+  assert.equal(tnOrder.finalTotalInr, 678);
 
-  const freeShipping = calculateCartPricing({
-    items: [{ originalPriceInr: 1499, sellingPriceInr: 1099, quantity: 1 }],
+  const highValueOutsideTn = calculateCartPricing({
+    items: [{ originalPriceInr: 2999, sellingPriceInr: 1999, quantity: 2 }],
     couponDiscountPercent: 0,
-    freeShippingThresholdInr: 999,
-    deliveryChargeInr: 79,
+    shippingState: 'Karnataka',
   });
-  assert.equal(freeShipping.deliveryChargeInr, 0);
-  assert.equal(freeShipping.finalTotalInr, 1099);
+  assert.equal(highValueOutsideTn.deliveryChargeInr, 80);
+  assert.equal(highValueOutsideTn.finalTotalInr, 4078);
+
+  const emptyCart = calculateCartPricing({
+    items: [],
+    shippingState: 'Tamil Nadu',
+  });
+  assert.equal(emptyCart.deliveryChargeInr, 0);
+  assert.equal(emptyCart.finalTotalInr, 0);
+});
+
+test('UPI-only enforcement and UTR validation reject empty/invalid refs and build valid UPI URI', () => {
+  assert.deepEqual(PAYMENT_METHODS, ['UPI']);
+  assert.equal(validateUpiTransactionRef('').valid, false);
+  assert.equal(validateUpiTransactionRef('12345').valid, false);
+  assert.equal(validateUpiTransactionRef('412345678901').valid, true);
+  assert.equal(validateUpiTransactionRef('412345678901').normalized, '412345678901');
+
+  const uri = buildUpiPaymentUri({
+    upiId: 'awtenkasi@okicici',
+    payeeName: 'Affordable Wear',
+    amountInr: 748,
+    transactionNote: 'Affordable Wear Order',
+    trRef: 'AW12345',
+  });
+  assert.equal(uri.startsWith('upi://pay?'), true);
+  assert.equal(uri.includes('pa=awtenkasi%40okicici'), true);
+  assert.equal(uri.includes('am=748.00'), true);
+  assert.equal(uri.includes('cu=INR'), true);
 });
 
 test('formatInr formats Indian Rupee currency cleanly', () => {
@@ -90,6 +135,46 @@ test('validation helpers check email, passwords, URLs, slugs, and order statuses
   assert.equal(validateEmailFormat('shop@affordablewear.in'), true);
   assert.equal(validatePasswordStrength('Tenkasi2026'), null);
   assert.equal(slugifyText('Baggy Pants!'), 'baggy-pants');
+  assert.equal(isValidOrderStatus('Order Placed'), true);
+  assert.equal(isValidOrderStatus('Payment Confirmed'), true);
+  assert.equal(isValidOrderStatus('Out for Delivery'), true);
   assert.equal(isValidOrderStatus('Return Requested'), true);
   assert.equal(isValidOrderStatus('Unknown'), false);
 });
+
+import {
+  getOrderTrackingSummary,
+  maskRecipientName,
+  maskStreetAddress,
+  normalizeOrderTrackingCode,
+  resolveOrderStageIndex,
+} from './commerce';
+
+test('order tracking helpers normalize Order ID, resolve progress stages, and mask public PII', () => {
+  assert.equal(normalizeOrderTrackingCode('').valid, false);
+  assert.equal(normalizeOrderTrackingCode('AW<script>').valid, false);
+  assert.deepEqual(normalizeOrderTrackingCode(' #aw-2026-104522 '), {
+    valid: true,
+    normalized: 'AW-2026-104522',
+  });
+
+  assert.equal(resolveOrderStageIndex('Pending'), 0);
+  assert.equal(resolveOrderStageIndex('Confirmed'), 1);
+  assert.equal(resolveOrderStageIndex('Packed'), 2);
+  assert.equal(resolveOrderStageIndex('Shipped'), 3);
+  assert.equal(resolveOrderStageIndex('Delivered'), 5);
+
+  const shippedTn = getOrderTrackingSummary('Shipped', 'Tamil Nadu');
+  assert.equal(shippedTn.stageIndex, 3);
+  assert.equal(shippedTn.progressPercent, 67);
+  assert.equal(shippedTn.isException, false);
+  assert.equal(shippedTn.deliveryWindow.includes('Tamil Nadu'), true);
+
+  const cancelled = getOrderTrackingSummary('Cancelled', 'Karnataka');
+  assert.equal(cancelled.isException, true);
+  assert.equal(cancelled.progressPercent, 0);
+
+  assert.equal(maskRecipientName('Karthik Raja'), 'Ka**** Ra**');
+  assert.equal(maskStreetAddress('42 South Car Street').startsWith('*** '), true);
+});
+

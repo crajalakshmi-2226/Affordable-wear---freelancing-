@@ -24,12 +24,20 @@ export interface ProductImageItem {
 export interface SavedAddress {
   id: string;
   label: string;
-  fullName: string;
+  fullName?: string;
+  recipientName?: string;
   phone: string;
   addressLine: string;
   city: string;
-  state: string;
+  district?: string;
+  state?: string;
   postalCode: string;
+}
+
+export interface ComboItemSpec {
+  productId?: number | null;
+  name: string;
+  individualPriceInr: number;
 }
 
 // Isolated shop owner administrator accounts — never accessible to customer sessions
@@ -60,12 +68,14 @@ export const customers = pgTable('customers', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// Owner-managed dynamic categories (MEN / UNISEX)
+// Owner-managed dynamic categories & subcategories (MEN / UNISEX)
 export const categories = pgTable('categories', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
   gender: text('gender').notNull(), // 'MEN' | 'UNISEX'
+  parentId: integer('parent_id'),
+  imageUrl: text('image_url').default('').notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -85,7 +95,7 @@ export const products = pgTable('products', {
   description: text('description').notNull(),
   fabricInfo: text('fabric_info').default('').notNull(),
   stitchingDetails: text('stitching_details').default('').notNull(),
-  priceCents: integer('price_cents').notNull(), // Original MRP in INR (whole rupees stored directly as originalPriceInr, keeping column name compatible or mapped cleanly)
+  priceCents: integer('price_cents').notNull(),
   sellingPriceInr: integer('selling_price_inr').notNull(),
   originalPriceInr: integer('original_price_inr').notNull(),
   discountPercent: integer('discount_percent').default(0).notNull(),
@@ -109,6 +119,51 @@ export const products = pgTable('products', {
   imageUrl: text('image_url').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Owner-managed Combo Offers (Bundled multi-item packs)
+export const combos = pgTable('combos', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description').notNull(),
+  imageUrl: text('image_url').notNull(),
+  items: jsonb('items').$type<ComboItemSpec[]>().default([]).notNull(),
+  individualTotalInr: integer('individual_total_inr').notNull(),
+  comboPriceInr: integer('combo_price_inr').notNull(),
+  savingsInr: integer('savings_inr').default(0).notNull(),
+  discountPercent: integer('discount_percent').default(0).notNull(),
+  sizes: jsonb('sizes').$type<string[]>().default([]).notNull(),
+  colors: jsonb('colors').$type<string[]>().default([]).notNull(),
+  stockCount: integer('stock_count').default(10).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// State-based flat delivery charge matrix (Tamil Nadu = ₹49, Other states = ₹80)
+export const deliveryRates = pgTable('delivery_rates', {
+  id: serial('id').primaryKey(),
+  stateName: text('state_name').notNull().unique(),
+  chargeInr: integer('charge_inr').notNull(),
+  isDefaultOther: boolean('is_default_other').default(false).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Website promotional & hero banners managed from Admin Dashboard
+export const banners = pgTable('banners', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  subtitle: text('subtitle').default('').notNull(),
+  badgeText: text('badge_text').default('').notNull(),
+  ctaLabel: text('cta_label').default('Shop Now').notNull(),
+  ctaRoute: text('cta_route').default('/collections').notNull(),
+  imageUrl: text('image_url').notNull(),
+  placement: text('placement').default('HERO').notNull(), // 'HERO' | 'PROMO'
+  sortOrder: integer('sort_order').default(0).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 // Verified customer product reviews
@@ -138,17 +193,26 @@ export const coupons = pgTable('coupons', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// Dynamic promotional banner, delivery, COD & physical store configuration
+// Dynamic promotional banner, UPI payment merchant details & physical store configuration
 export const storeSettings = pgTable('store_settings', {
   id: serial('id').primaryKey(),
   announcementText: text('announcement_text').notNull(),
-  codEnabled: boolean('cod_enabled').default(true).notNull(),
+  codEnabled: boolean('cod_enabled').default(false).notNull(),
   freeShippingThresholdInr: integer('free_shipping_threshold_inr')
-    .default(999)
+    .default(999999)
     .notNull(),
-  deliveryChargeInr: integer('delivery_charge_inr').default(79).notNull(),
+  deliveryChargeInr: integer('delivery_charge_inr').default(80).notNull(),
   storePhone: text('store_phone').default('+91 63694 53634').notNull(),
   whatsappNumber: text('whatsapp_number').default('916369453634').notNull(),
+  businessEmail: text('business_email').default('awtenkasi@gmail.com').notNull(),
+  instagramUrl: text('instagram_url')
+    .default('https://www.instagram.com/affordable_wear.s/')
+    .notNull(),
+  storeAddress: text('store_address')
+    .default('Affordable Wears, 4/36, South St, Kuthukalvalasai, Tenkasi, Tamil Nadu 627803')
+    .notNull(),
+  upiId: text('upi_id').default('awtenkasi@okicici').notNull(),
+  upiPayeeName: text('upi_payee_name').default('Affordable Wear').notNull(),
   storeHours: text('store_hours')
     .default('Mon – Sun: 9:30 AM – 9:30 PM')
     .notNull(),
@@ -176,7 +240,7 @@ export const wishlistItems = pgTable(
   ]
 );
 
-// Online customer orders + Offline Tenkasi store sales
+// Online customer orders (UPI ONLY) + Offline Tenkasi store sales
 export const orders = pgTable('orders', {
   id: serial('id').primaryKey(),
   orderNumber: text('order_number').notNull().unique(),
@@ -188,18 +252,20 @@ export const orders = pgTable('orders', {
   customerName: text('customer_name').notNull(),
   shippingAddress: text('shipping_address').notNull(),
   shippingCity: text('shipping_city').notNull(),
+  shippingDistrict: text('shipping_district').default('').notNull(),
+  shippingState: text('shipping_state').default('Tamil Nadu').notNull(),
   shippingPostalCode: text('shipping_postal_code').notNull(),
   phone: text('phone').notNull(),
   paymentMethod: text('payment_method').default('UPI').notNull(),
-  paymentStatus: text('payment_status').default('Pending').notNull(),
+  paymentStatus: text('payment_status').default('Payment Confirmed').notNull(),
   paymentRef: text('payment_ref').default('').notNull(),
   couponCode: text('coupon_code').default('').notNull(),
-  status: text('status').default('Pending').notNull(),
+  status: text('status').default('Order Placed').notNull(),
   returnReason: text('return_reason').default('').notNull(),
   subtotalCents: integer('subtotal_cents').notNull(),
   discountTotalCents: integer('discount_total_cents').default(0).notNull(),
   couponDiscountInr: integer('coupon_discount_inr').default(0).notNull(),
-  deliveryChargeInr: integer('delivery_charge_inr').default(0).notNull(),
+  deliveryChargeInr: integer('delivery_charge_inr').default(49).notNull(),
   totalCents: integer('total_cents').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -211,6 +277,9 @@ export const orderItems = pgTable('order_items', {
     .references(() => orders.id, { onDelete: 'cascade' })
     .notNull(),
   productId: integer('product_id').references(() => products.id, {
+    onDelete: 'set null',
+  }),
+  comboId: integer('combo_id').references(() => combos.id, {
     onDelete: 'set null',
   }),
   productName: text('product_name').notNull(),
@@ -276,5 +345,9 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   product: one(products, {
     fields: [orderItems.productId],
     references: [products.id],
+  }),
+  combo: one(combos, {
+    fields: [orderItems.comboId],
+    references: [combos.id],
   }),
 }));

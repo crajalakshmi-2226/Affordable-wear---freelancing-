@@ -37,6 +37,25 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export function normalizeEnvEmail(raw: string | undefined | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+export function isAuthorizedOwnerEmail(
+  candidateEmail: string | undefined | null,
+  authorizedEmail: string | undefined | null
+): boolean {
+  const candidate = normalizeEnvEmail(candidateEmail);
+  const authorized = normalizeEnvEmail(authorizedEmail);
+  if (!candidate || !authorized) return false;
+  return timingSafeStringEqual(candidate, authorized);
+}
+
 export function createEmailVerificationToken(): {
   rawToken: string;
   tokenHash: string;

@@ -1,6 +1,7 @@
-import { Lock } from 'lucide-react';
+import { CheckCircle2, Lock } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { OFFICIAL_LOGO_URL } from '../lib/commerce';
 import type { AppRoute } from '../types';
 
 interface AdminAuthViewProps {
@@ -8,11 +9,12 @@ interface AdminAuthViewProps {
 }
 
 export function AdminAuthView({ navigate }: AdminAuthViewProps) {
-  const { admin, loginAdmin, claimAdmin } = useAuth();
+  const { admin, loginAdmin, loginAdminWithGoogle, claimAdmin } = useAuth();
 
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
   const [envConfigured, setEnvConfigured] = useState(false);
+  const [apiUnreachable, setApiUnreachable] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -23,8 +25,17 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
   const fetchStatus = async () => {
     setLoadingStatus(true);
     setError(null);
+    setApiUnreachable(false);
     try {
       const res = await fetch('/api/admin/auth/status');
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setApiUnreachable(true);
+        setError(
+          `Owner portal backend API is unreachable on "${window.location.hostname}". Static deployments cannot reach the Cloud SQL server — please open your published App URL.`
+        );
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Unable to verify owner portal status.');
@@ -64,7 +75,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
       if (res.error) {
         setError(
           envConfigured && !requiresClaim
-            ? `${res.error} Please check the ADMIN_EMAIL and ADMIN_PASSWORD configured in your environment secrets.`
+            ? `${res.error} Verify the exact owner email and password in your Secrets settings, or sign in with your authorized Owner Google account below.`
             : res.error
         );
       } else {
@@ -75,9 +86,32 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
     }
   };
 
+  const handleOwnerGoogle = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await loginAdminWithGoogle();
+      if (res.error) {
+        setError(res.error);
+      } else {
+        navigate('/admin');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
-    <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-14">
-      <div className="w-full max-w-md bg-white border border-zinc-200 p-8 space-y-6">
+    <section className="min-h-[calc(100vh-140px)] bg-zinc-50 flex items-center justify-center px-4 py-10 sm:py-14 pb-20">
+      <div className="w-full max-w-md bg-white border border-zinc-200 border-t-4 border-t-red-700 p-6 sm:p-8 space-y-6">
+        <div className="flex justify-center">
+          <img
+            src={OFFICIAL_LOGO_URL}
+            alt="Affordable Wear Official Logo"
+            className="w-16 h-16 object-contain rounded-full border border-zinc-200"
+          />
+        </div>
+
         {/* Role Switcher Bar */}
         <div className="grid grid-cols-2 border border-zinc-200 bg-zinc-50 p-1 text-xs font-bold uppercase tracking-wider">
           <button
@@ -96,7 +130,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
         </div>
 
         <div className="space-y-2 border-b border-zinc-100 pb-5">
-          <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
+          <div className="flex items-center gap-2 text-xs font-semibold text-red-700">
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Private Shop Owner Portal · Affordable Wear</span>
           </div>
@@ -129,7 +163,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
                 className="p-3 text-xs text-red-900 bg-red-50 border border-red-200 space-y-2"
               >
                 <p>{error}</p>
-                {error.includes('status') && (
+                {(error.includes('status') || apiUnreachable) && (
                   <button
                     type="button"
                     onClick={() => void fetchStatus()}
@@ -156,7 +190,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Affordable Wear Owner"
-                  className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                  className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
                 />
               </div>
             )}
@@ -176,7 +210,7 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Enter authorized owner email"
-                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
               />
             </div>
 
@@ -199,14 +233,14 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
                     ? 'Min 8 characters with letters & numbers'
                     : 'Enter owner password'
                 }
-                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                className="w-full h-11 px-3 text-sm border border-zinc-300 focus:outline-none focus:border-red-700"
               />
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full h-11 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-800 disabled:bg-zinc-400 transition-colors cursor-pointer"
+              disabled={submitting || apiUnreachable}
+              className="w-full h-11 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider hover:bg-red-700 disabled:bg-zinc-400 transition-colors cursor-pointer"
             >
               {submitting
                 ? 'Verifying...'
@@ -214,10 +248,32 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
                   ? 'Claim Owner Access'
                   : 'Sign In to Admin Dashboard'}
             </button>
+
+            {!requiresClaim && !apiUnreachable && (
+              <>
+                <div className="relative flex py-1 items-center">
+                  <div className="flex-grow border-t border-zinc-200" />
+                  <span className="shrink mx-3 text-[11px] uppercase text-zinc-400">
+                    or
+                  </span>
+                  <div className="flex-grow border-t border-zinc-200" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleOwnerGoogle}
+                  className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-red-700" />
+                  <span>Sign In with Owner Google Account</span>
+                </button>
+              </>
+            )}
           </form>
         )}
 
-        <div className="pt-4 border-t border-zinc-100 flex items-center justify-between text-xs text-zinc-500">
+        <div className="pt-4 pb-1 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
           <button
             type="button"
             onClick={() => navigate('/')}

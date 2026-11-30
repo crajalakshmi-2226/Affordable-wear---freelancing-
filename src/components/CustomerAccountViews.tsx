@@ -12,7 +12,12 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { formatInr } from '../lib/commerce';
+import {
+  formatInr,
+  INDIAN_STATES,
+  ORDER_TRACK_STAGES,
+  resolveOrderStageIndex,
+} from '../lib/commerce';
 import type {
   AppRoute,
   OrderRecord,
@@ -24,12 +29,14 @@ import { ProductCard } from './ProductCard';
 interface CustomerAccountViewsProps {
   activeView: 'account' | 'wishlist' | 'orders';
   navigate: (route: AppRoute) => void;
+  onTrackOrder?: (orderNumber: string) => void;
   onSelectProduct: (product: ProductRecord) => void;
 }
 
 export function CustomerAccountViews({
   activeView,
   navigate,
+  onTrackOrder,
   onSelectProduct,
 }: CustomerAccountViewsProps) {
   const {
@@ -57,6 +64,8 @@ export function CustomerAccountViews({
   const [addrPhone, setAddrPhone] = useState('');
   const [addrLine, setAddrLine] = useState('');
   const [addrCity, setAddrCity] = useState('Tenkasi');
+  const [addrDistrict, setAddrDistrict] = useState('Tenkasi');
+  const [addrState, setAddrState] = useState('Tamil Nadu');
   const [addrPostal, setAddrPostal] = useState('');
 
   // Return / Exchange modal state
@@ -108,14 +117,14 @@ export function CustomerAccountViews({
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="px-6 py-3 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+            className="px-6 py-3 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 cursor-pointer"
           >
             Customer Sign In
           </button>
           <button
             type="button"
             onClick={() => navigate('/signup')}
-            className="px-6 py-3 border border-zinc-300 text-zinc-950 text-xs font-bold uppercase tracking-wider cursor-pointer"
+            className="px-6 py-3 border border-zinc-300 text-zinc-950 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 cursor-pointer"
           >
             Create Account
           </button>
@@ -143,6 +152,8 @@ export function CustomerAccountViews({
       phone: addrPhone || customer.phone || '',
       addressLine: addrLine,
       city: addrCity,
+      district: addrDistrict,
+      state: addrState,
       postalCode: addrPostal,
     };
     const nextList = [...(customer.savedAddresses || []), newAddr];
@@ -210,18 +221,18 @@ export function CustomerAccountViews({
             onClick={() => navigate('/account')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border cursor-pointer ${
               activeView === 'account'
-                ? 'bg-zinc-950 text-white border-zinc-950'
+                ? 'bg-red-700 text-white border-red-700'
                 : 'bg-white text-zinc-800 border-zinc-300'
             }`}
           >
-            <User className="w-3.5 h-3.5" /> Profile & Addresses
+            <User className="w-3.5 h-3.5" /> Profile &amp; Addresses
           </button>
           <button
             type="button"
             onClick={() => navigate('/orders')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border cursor-pointer ${
               activeView === 'orders'
-                ? 'bg-zinc-950 text-white border-zinc-950'
+                ? 'bg-red-700 text-white border-red-700'
                 : 'bg-white text-zinc-800 border-zinc-300'
             }`}
           >
@@ -232,7 +243,7 @@ export function CustomerAccountViews({
             onClick={() => navigate('/wishlist')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border cursor-pointer ${
               activeView === 'wishlist'
-                ? 'bg-zinc-950 text-white border-zinc-950'
+                ? 'bg-red-700 text-white border-red-700'
                 : 'bg-white text-zinc-800 border-zinc-300'
             }`}
           >
@@ -255,7 +266,7 @@ export function CustomerAccountViews({
       {!customer.emailVerified && (
         <div className="p-4 bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-amber-900">
-            Verify your email token to enable checkout:
+            Verify your email token to enable UPI checkout:
           </p>
           <div className="flex gap-2">
             <input
@@ -268,7 +279,7 @@ export function CustomerAccountViews({
             <button
               type="button"
               onClick={() => void verifyCustomerEmail(verifyTokenInput)}
-              className="px-4 h-9 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+              className="px-4 h-9 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
             >
               Verify
             </button>
@@ -290,7 +301,7 @@ export function CustomerAccountViews({
               <button
                 type="button"
                 onClick={() => navigate('/collections')}
-                className="px-5 py-2.5 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+                className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
               >
                 Explore Products
               </button>
@@ -314,7 +325,7 @@ export function CustomerAccountViews({
       {activeView === 'orders' && (
         <div className="space-y-6">
           <h2 className="font-display text-xl font-bold text-zinc-950">
-            Order History & Tracking
+            Order History &amp; Live Tracking
           </h2>
           {loadingOrders ? (
             <p className="text-xs text-zinc-500">Loading your orders...</p>
@@ -326,130 +337,144 @@ export function CustomerAccountViews({
               <button
                 type="button"
                 onClick={() => navigate('/collections')}
-                className="px-5 py-2.5 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+                className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
               >
                 Start Shopping
               </button>
             </div>
           ) : (
             <div className="space-y-5">
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="border border-zinc-200 bg-white p-5 space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
-                    <div>
-                      <span className="font-mono text-sm font-bold text-zinc-950">
-                        {order.orderNumber}
-                      </span>
-                      <span className="text-xs text-zinc-500 ml-3">
-                        {new Date(order.createdAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </span>
+              {orders.map((order) => {
+                const orderIdx = resolveOrderStageIndex(order.status);
+                return (
+                  <div
+                    key={order.id}
+                    className="border border-zinc-200 bg-white p-5 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+                      <div>
+                        <span className="font-mono text-sm font-bold text-zinc-950">
+                          {order.orderNumber}
+                        </span>
+                        <span className="text-xs text-zinc-500 ml-3">
+                          {new Date(order.createdAt).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 bg-red-50 text-red-800 border border-red-200">
+                          {order.status}
+                        </span>
+                        <span className="text-sm font-bold text-zinc-950 tabular-nums">
+                          {formatInr(order.totalCents)}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 bg-zinc-100 text-zinc-900">
-                        {order.status}
-                      </span>
-                      <span className="text-sm font-bold text-zinc-950 tabular-nums">
-                        {formatInr(order.totalCents)}
-                      </span>
-                    </div>
-                  </div>
 
-                  {/* Visual Step Tracker */}
-                  {order.status !== 'Cancelled' &&
-                    !order.status.includes('Return') &&
-                    !order.status.includes('Exchange') && (
-                      <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold uppercase tracking-wider">
-                        {['Pending', 'Confirmed', 'Packed', 'Shipped', 'Delivered'].map(
-                          (stage, i) => {
-                            const orderIdx = [
-                              'Pending',
-                              'Confirmed',
-                              'Packed',
-                              'Shipped',
-                              'Delivered',
-                            ].indexOf(order.status);
+                    {/* Visual 6-Step Delivery Tracker */}
+                    {order.status !== 'Cancelled' &&
+                      !order.status.includes('Return') &&
+                      !order.status.includes('Exchange') && (
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[10px] font-semibold uppercase tracking-wider">
+                          {ORDER_TRACK_STAGES.map((stage, i) => {
                             const done = i <= orderIdx;
                             return (
                               <div key={stage} className="space-y-1">
                                 <div
                                   className={`h-1.5 ${
-                                    done ? 'bg-zinc-950' : 'bg-zinc-200'
+                                    done ? 'bg-red-700' : 'bg-zinc-200'
                                   }`}
                                 />
                                 <span
-                                  className={
+                                  className={`block truncate ${
                                     done ? 'text-zinc-950' : 'text-zinc-400'
-                                  }
+                                  }`}
                                 >
                                   {stage}
                                 </span>
                               </div>
                             );
-                          }
-                        )}
-                      </div>
-                    )}
-
-                  <div className="space-y-2.5">
-                    {order.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={item.productImageUrl}
-                            alt={item.productName}
-                            className="w-11 h-14 object-cover border border-zinc-200"
-                          />
-                          <div>
-                            <p className="font-semibold text-zinc-950">
-                              {item.productName}
-                            </p>
-                            <p className="text-zinc-500">
-                              Size {item.selectedSize} · {item.selectedColor} · Qty{' '}
-                              {item.quantity}
-                            </p>
-                          </div>
+                          })}
                         </div>
-                        <span className="font-semibold tabular-nums">
-                          {formatInr(item.lineTotalCents)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-100 text-xs text-zinc-600">
-                    <span>
-                      Deliver to: {order.shippingAddress}, {order.shippingCity} -{' '}
-                      {order.shippingPostalCode} · Payment: {order.paymentMethod}
-                    </span>
-
-                    {order.status !== 'Cancelled' &&
-                      order.status !== 'Return Requested' &&
-                      order.status !== 'Exchange Requested' &&
-                      order.status !== 'Returned' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReturnOrder(order);
-                            setReturnMsg(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-zinc-300 text-zinc-900 font-semibold hover:border-zinc-950 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> Return / Exchange
-                        </button>
                       )}
+
+                    <div className="space-y-2.5">
+                      {order.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={item.productImageUrl}
+                              alt={item.productName}
+                              className="w-11 h-14 object-cover border border-zinc-200"
+                            />
+                            <div>
+                              <p className="font-semibold text-zinc-950">
+                                {item.productName}
+                              </p>
+                              <p className="text-zinc-500">
+                                Size {item.selectedSize} · {item.selectedColor} · Qty{' '}
+                                {item.quantity}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-semibold tabular-nums">
+                            {formatInr(item.lineTotalCents)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-100 text-xs text-zinc-600">
+                      <div className="space-y-0.5">
+                        <p>
+                          Deliver to: {order.shippingAddress}, {order.shippingCity}
+                          {order.shippingDistrict ? `, ${order.shippingDistrict}` : ''}
+                          {order.shippingState ? `, ${order.shippingState}` : ''} -{' '}
+                          {order.shippingPostalCode}
+                        </p>
+                        <p className="font-mono text-[11px] text-zinc-500">
+                          Payment: {order.paymentMethod}
+                          {order.paymentRef ? ` · UTR/Ref: ${order.paymentRef}` : ''} ·
+                          Delivery: {formatInr(order.deliveryChargeInr)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onTrackOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onTrackOrder(order.orderNumber)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-950 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                          >
+                            Track Package
+                          </button>
+                        )}
+                        {order.status !== 'Cancelled' &&
+                          order.status !== 'Return Requested' &&
+                          order.status !== 'Exchange Requested' &&
+                          order.status !== 'Returned' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReturnOrder(order);
+                                setReturnMsg(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-zinc-300 text-zinc-900 font-semibold hover:border-red-700 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Return / Exchange
+                            </button>
+                          )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -496,7 +521,7 @@ export function CustomerAccountViews({
             </div>
             <button
               type="submit"
-              className="px-5 h-10 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+              className="px-5 h-10 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 cursor-pointer"
             >
               Save Profile
             </button>
@@ -504,7 +529,7 @@ export function CustomerAccountViews({
 
           <div className="border border-zinc-200 bg-white p-6 space-y-5">
             <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-zinc-950" />
+              <MapPin className="w-4 h-4 text-red-700" />
               <h2 className="font-display text-lg font-bold text-zinc-950">
                 Saved Delivery Addresses
               </h2>
@@ -525,13 +550,15 @@ export function CustomerAccountViews({
                         {addr.recipientName} · {addr.phone}
                       </p>
                       <p className="text-zinc-600">
-                        {addr.addressLine}, {addr.city} - {addr.postalCode}
+                        {addr.addressLine}, {addr.city}
+                        {addr.district ? `, ${addr.district}` : ''}
+                        {addr.state ? `, ${addr.state}` : ''} - {addr.postalCode}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleDeleteAddress(addr.id)}
-                      className="text-zinc-400 hover:text-red-600 cursor-pointer"
+                      className="text-zinc-400 hover:text-red-700 cursor-pointer"
                       aria-label="Delete saved address"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -562,7 +589,7 @@ export function CustomerAccountViews({
                   required
                   value={addrPhone}
                   onChange={(e) => setAddrPhone(e.target.value)}
-                  placeholder="Phone"
+                  placeholder="10-digit Mobile"
                   className="h-9 px-3 text-xs border border-zinc-300"
                 />
               </div>
@@ -571,7 +598,7 @@ export function CustomerAccountViews({
                 required
                 value={addrLine}
                 onChange={(e) => setAddrLine(e.target.value)}
-                placeholder="Street, Door No, Landmark"
+                placeholder="House No, Street, Landmark"
                 className="w-full h-9 px-3 text-xs border border-zinc-300"
               />
               <div className="grid grid-cols-2 gap-2">
@@ -586,6 +613,27 @@ export function CustomerAccountViews({
                 <input
                   type="text"
                   required
+                  value={addrDistrict}
+                  onChange={(e) => setAddrDistrict(e.target.value)}
+                  placeholder="District"
+                  className="h-9 px-3 text-xs border border-zinc-300"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={addrState}
+                  onChange={(e) => setAddrState(e.target.value)}
+                  className="h-9 px-2 text-xs border border-zinc-300 bg-white"
+                >
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
                   value={addrPostal}
                   onChange={(e) => setAddrPostal(e.target.value)}
                   placeholder="PIN Code"
@@ -594,7 +642,7 @@ export function CustomerAccountViews({
               </div>
               <button
                 type="submit"
-                className="px-4 h-9 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+                className="px-4 h-9 bg-zinc-950 text-white text-xs font-bold uppercase hover:bg-red-700 cursor-pointer"
               >
                 Save Address
               </button>
@@ -617,7 +665,7 @@ export function CustomerAccountViews({
             <h3 className="font-display text-lg font-bold text-zinc-950">
               Return or Exchange — {returnOrder.orderNumber}
             </h3>
-            {returnMsg && <p className="text-xs text-red-600">{returnMsg}</p>}
+            {returnMsg && <p className="text-xs text-red-700">{returnMsg}</p>}
             <select
               value={returnType}
               onChange={(e) =>
@@ -628,7 +676,7 @@ export function CustomerAccountViews({
               className="w-full h-10 px-3 text-xs border border-zinc-300"
             >
               <option value="Exchange Requested">Request Size / Colour Exchange</option>
-              <option value="Return Requested">Request Return & Refund</option>
+              <option value="Return Requested">Request Return &amp; Refund</option>
             </select>
             <textarea
               required
@@ -648,7 +696,7 @@ export function CustomerAccountViews({
               </button>
               <button
                 type="submit"
-                className="px-4 h-9 bg-zinc-950 text-white text-xs font-bold uppercase cursor-pointer"
+                className="px-4 h-9 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
               >
                 Submit Request
               </button>

@@ -35,7 +35,7 @@ export function ProductCard({
   return (
     <article
       onClick={() => onSelect(product)}
-      className="group bg-white border border-zinc-200 hover:border-zinc-950 transition-colors flex flex-col cursor-pointer"
+      className="group bg-white border border-zinc-200 hover:border-red-700 transition-all duration-200 flex flex-col cursor-pointer"
     >
       {/* Image Container — 3:4 portrait aspect matching uploaded model & detail frames */}
       <div className="relative aspect-[3/4] bg-zinc-100 overflow-hidden">
@@ -58,13 +58,13 @@ export function ProductCard({
           </div>
         )}
 
-        {/* Single crisp corner tag (zero pill clutter) */}
+        {/* Crisp corner tag */}
         {outOfStock ? (
           <span className="absolute top-2.5 left-2.5 bg-zinc-950 text-white text-[10px] font-bold uppercase tracking-wider px-2 py-1">
             Out of Stock
           </span>
         ) : product.discountPercent > 0 ? (
-          <span className="absolute top-2.5 left-2.5 bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider px-2 py-1 tabular-nums">
+          <span className="absolute top-2.5 left-2.5 bg-red-700 text-white text-[10px] font-bold uppercase tracking-wider px-2 py-1 tabular-nums">
             {product.discountPercent}% OFF
           </span>
         ) : product.isNewArrival ? (
@@ -77,11 +77,11 @@ export function ProductCard({
         <button
           type="button"
           onClick={handleWishlist}
-          aria-label={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-          className="absolute top-2.5 right-2.5 w-8 h-8 bg-white/95 border border-zinc-200 flex items-center justify-center text-zinc-900 hover:bg-zinc-950 hover:text-white transition-colors cursor-pointer"
+          aria-label={isWishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
+          className="absolute top-2.5 right-2.5 w-8 h-8 bg-white/95 border border-zinc-200 flex items-center justify-center text-zinc-950 hover:bg-red-700 hover:text-white hover:border-red-700 transition-colors cursor-pointer"
         >
           <Heart
-            className={`w-4 h-4 ${isWishlisted ? 'fill-red-600 text-red-600' : ''}`}
+            className={`w-4 h-4 ${isWishlisted ? 'fill-red-700 text-red-700 group-hover:text-white' : ''}`}
           />
         </button>
       </div>
@@ -98,7 +98,7 @@ export function ProductCard({
             </span>
           </div>
 
-          <h3 className="text-sm font-semibold text-zinc-950 leading-snug line-clamp-2 group-hover:underline underline-offset-4">
+          <h3 className="text-sm font-semibold text-zinc-950 leading-snug line-clamp-2 group-hover:text-red-700 transition-colors">
             {product.name}
           </h3>
         </div>
@@ -129,8 +129,8 @@ export function ProductCard({
             </div>
           )}
 
-          {/* Price Row — Genuine Owner MRP vs Selling Price */}
-          <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-zinc-100">
+          {/* Price Row */}
+          <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-zinc-100">
             <div className="flex items-baseline gap-2 tabular-nums">
               <span className="text-base font-bold text-zinc-950">
                 {formatInr(product.sellingPriceInr)}

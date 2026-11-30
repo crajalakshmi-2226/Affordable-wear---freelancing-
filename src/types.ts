@@ -1,6 +1,10 @@
 import type {
+  BannerRecord,
   CartItem,
   CategoryRecord,
+  ComboItemSpec,
+  ComboRecord,
+  DeliveryRateRecord,
   OrderStatus,
   PaymentMethod,
   ProductColorOption,
@@ -10,8 +14,12 @@ import type {
 } from './lib/commerce';
 
 export type {
+  BannerRecord,
   CartItem,
   CategoryRecord,
+  ComboItemSpec,
+  ComboRecord,
+  DeliveryRateRecord,
   OrderStatus,
   PaymentMethod,
   ProductColorOption,
@@ -48,6 +56,11 @@ export interface StoreSettings {
   deliveryChargeInr: number;
   storePhone: string;
   whatsappNumber: string;
+  businessEmail: string;
+  instagramUrl: string;
+  storeAddress: string;
+  upiId: string;
+  upiPayeeName: string;
   storeHours: string;
 }
 
@@ -58,6 +71,8 @@ export interface SavedAddress {
   phone: string;
   addressLine: string;
   city: string;
+  district?: string;
+  state?: string;
   postalCode: string;
 }
 
@@ -71,6 +86,17 @@ export interface CustomerUser {
   role: 'customer';
 }
 
+export interface CustomerAdminSummary {
+  id: number;
+  email: string;
+  fullName: string;
+  phone: string;
+  emailVerified: boolean;
+  ordersCount: number;
+  totalSpentInr: number;
+  createdAt: string;
+}
+
 export interface AdminUser {
   id: number;
   email: string;
@@ -81,7 +107,8 @@ export interface AdminUser {
 export interface OrderItemRecord {
   id: number;
   orderId: number;
-  productId: number;
+  productId: number | null;
+  comboId: number | null;
   productName: string;
   productImageUrl: string;
   selectedSize: string;
@@ -101,6 +128,8 @@ export interface OrderRecord {
   customerName: string;
   shippingAddress: string;
   shippingCity: string;
+  shippingDistrict: string;
+  shippingState: string;
   shippingPostalCode: string;
   phone: string;
   paymentMethod: string;
@@ -141,17 +170,48 @@ export interface AdminAnalytics {
   }>;
 }
 
+export interface TrackedOrderInfo {
+  orderNumber: string;
+  channel: 'ONLINE' | 'OFFLINE';
+  status: OrderStatus;
+  paymentMethod: string;
+  paymentStatus: string;
+  paymentRef: string;
+  recipientName: string;
+  shippingAddress: string;
+  shippingCity: string;
+  shippingDistrict: string;
+  shippingState: string;
+  shippingPostalCode: string;
+  deliveryChargeInr: number;
+  totalCents: number;
+  returnReason: string;
+  createdAt: string;
+  updatedAt: string;
+  isOwnerView: boolean;
+  items: OrderItemRecord[];
+}
+
 export type AppRoute =
   | '/'
   | '/men'
   | '/collections'
   | '/new-arrivals'
+  | '/combos'
   | '/offers'
   | '/wishlist'
   | '/orders'
+  | '/track-order'
   | '/account'
   | '/login'
   | '/signup'
   | '/admin/login'
   | '/admin'
+  | '/about'
+  | '/contact'
+  | '/faqs'
+  | '/privacy-policy'
+  | '/terms'
+  | '/shipping-policy'
+  | '/return-policy'
   | `/collection/${string}`;

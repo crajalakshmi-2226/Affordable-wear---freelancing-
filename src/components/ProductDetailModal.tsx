@@ -4,10 +4,10 @@ import {
   Clock,
   Heart,
   Maximize2,
+  Ruler,
   ShieldCheck,
   ShoppingBag,
   Star,
-  Tag,
   X,
   ZoomIn,
   ZoomOut,
@@ -24,13 +24,26 @@ interface ProductDetailModalProps {
   onRequireAuth: () => void;
 }
 
+const SIZE_CHART_ROWS = [
+  { size: 'S', chest: '38"', length: '26.5"', shoulder: '16.5"', waist: '28-30"' },
+  { size: 'M', chest: '40"', length: '27.5"', shoulder: '17.5"', waist: '30-32"' },
+  { size: 'L', chest: '42"', length: '28.5"', shoulder: '18.5"', waist: '32-34"' },
+  { size: 'XL', chest: '44"', length: '29.5"', shoulder: '19.5"', waist: '34-36"' },
+  { size: 'XXL', chest: '46"', length: '30.5"', shoulder: '20.5"', waist: '36-38"' },
+];
+
 export function ProductDetailModal({
   product,
   onClose,
   onRequireAuth,
 }: ProductDetailModalProps) {
   const { customer, customerFetch } = useAuth();
-  const { addToCart, wishlistIds, toggleWishlist, coupons } = useStore();
+  const {
+    addToCart,
+    wishlistIds,
+    toggleWishlist,
+    recordRecentlyViewed,
+  } = useStore();
 
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [selectedColor, setSelectedColor] = useState<string>('');
@@ -38,6 +51,7 @@ export function ProductDetailModal({
   const [isZoomed, setIsZoomed] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [showSizeChart, setShowSizeChart] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
 
   const [reviews, setReviews] = useState<ProductReview[]>([]);
@@ -67,11 +81,13 @@ export function ProductDetailModal({
 
   useEffect(() => {
     if (!product) return;
+    recordRecentlyViewed(product.id);
     setSelectedSize(product.sizes[0] || '');
     setSelectedColor(product.colors[0] || '');
     setActiveImageIndex(0);
     setIsZoomed(false);
     setLightboxOpen(false);
+    setShowSizeChart(false);
     setAddedFeedback(false);
     setReviewError(null);
 
@@ -89,7 +105,7 @@ export function ProductDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [product]);
+  }, [product, recordRecentlyViewed]);
 
   const offerCountdown = useMemo(() => {
     if (!product?.offerExpiresAt) return null;
@@ -192,7 +208,7 @@ export function ProductDetailModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-4 overflow-y-auto"
+        className="fixed inset-0 z-50 bg-zinc-950/75 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-4 overflow-y-auto"
         onClick={onClose}
       >
         <div
@@ -200,7 +216,7 @@ export function ProductDetailModal({
           role="dialog"
           aria-modal="true"
           aria-label={product.name}
-          className="bg-white w-full max-w-6xl max-h-screen sm:max-h-[92vh] overflow-y-auto border border-zinc-200 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
+          className="bg-white w-full max-w-6xl max-h-screen sm:max-h-[92vh] overflow-y-auto border border-zinc-200 border-t-4 border-t-red-700 shadow-2xl grid grid-cols-1 lg:grid-cols-12"
         >
           {/* Left: Multi-Image Gallery with Swipe, Zoom & Lightbox */}
           <div className="lg:col-span-7 bg-zinc-50 border-b lg:border-b-0 lg:border-r border-zinc-200 p-4 sm:p-6 flex flex-col gap-4">
@@ -213,7 +229,7 @@ export function ProductDetailModal({
                 <button
                   type="button"
                   onClick={() => setIsZoomed((z) => !z)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-zinc-950 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-red-700 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isZoomed ? (
                     <>
@@ -228,7 +244,7 @@ export function ProductDetailModal({
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-zinc-950 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-zinc-200 text-xs font-medium text-zinc-800 hover:border-red-700 whitespace-nowrap shrink-0 cursor-pointer"
                   aria-label="Open full-screen gallery"
                 >
                   <Maximize2 className="w-3.5 h-3.5" /> Fullscreen
@@ -275,7 +291,7 @@ export function ProductDetailModal({
                       handlePrevImage();
                     }}
                     aria-label="Previous product image"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/95 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:bg-zinc-950 hover:text-white cursor-pointer"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/95 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:bg-red-700 hover:text-white cursor-pointer"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
@@ -286,7 +302,7 @@ export function ProductDetailModal({
                       handleNextImage();
                     }}
                     aria-label="Next product image"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/95 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:bg-zinc-950 hover:text-white cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 bg-white/95 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:bg-red-700 hover:text-white cursor-pointer"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -306,7 +322,7 @@ export function ProductDetailModal({
                   }}
                   className={`shrink-0 w-16 h-20 border-2 overflow-hidden bg-white cursor-pointer ${
                     idx === activeImageIndex
-                      ? 'border-zinc-950'
+                      ? 'border-red-700'
                       : 'border-zinc-200 opacity-75 hover:opacity-100'
                   }`}
                 >
@@ -320,12 +336,12 @@ export function ProductDetailModal({
             </div>
           </div>
 
-          {/* Right: Complete Specifications, Pricing, Variant Pickers, Reviews */}
-          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col gap-6">
+          {/* Right: Complete Specifications, Pricing, Variant Pickers, Size Chart, Reviews */}
+          <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col gap-5">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
-                  <span>{product.gender}</span>
+                  <span className="text-red-700 font-bold">{product.gender}</span>
                   <span>·</span>
                   <span>{product.category}</span>
                   <span>·</span>
@@ -339,7 +355,7 @@ export function ProductDetailModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="hidden lg:flex p-2 border border-zinc-200 text-zinc-700 hover:bg-zinc-950 hover:text-white cursor-pointer"
+                className="hidden lg:flex p-2 border border-zinc-200 text-zinc-700 hover:bg-red-700 hover:text-white cursor-pointer"
                 aria-label="Close product dialog"
               >
                 <X className="w-4 h-4" />
@@ -358,7 +374,7 @@ export function ProductDetailModal({
                   </span>
                 )}
                 {product.discountPercent > 0 && (
-                  <span className="text-xs font-bold uppercase text-red-600">
+                  <span className="text-xs font-bold uppercase text-red-700">
                     {product.discountPercent}% OFF
                   </span>
                 )}
@@ -368,7 +384,7 @@ export function ProductDetailModal({
                 <span
                   className={`font-semibold ${
                     outOfStock
-                      ? 'text-red-600'
+                      ? 'text-red-700'
                       : product.stockCount <= 5
                         ? 'text-amber-700'
                         : 'text-emerald-700'
@@ -382,26 +398,14 @@ export function ProductDetailModal({
                 </span>
 
                 {offerCountdown && (
-                  <span className="inline-flex items-center gap-1 text-red-600 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-red-700 font-semibold">
                     <Clock className="w-3.5 h-3.5" /> {offerCountdown}
                   </span>
                 )}
               </div>
-
-              {coupons.length > 0 && (
-                <div className="pt-2 border-t border-zinc-200 flex items-center gap-2 text-xs text-zinc-700">
-                  <Tag className="w-3.5 h-3.5 text-zinc-950 shrink-0" />
-                  <span>
-                    Extra savings: Use code{' '}
-                    <strong className="font-mono">{coupons[0].code}</strong> for{' '}
-                    {coupons[0].discountPercent}% off above{' '}
-                    {formatInr(coupons[0].minOrderInr)}
-                  </span>
-                </div>
-              )}
             </div>
 
-            {/* Colour Selector (Switches Gallery View) */}
+            {/* Colour Selector */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold uppercase tracking-wider text-zinc-700">
@@ -424,7 +428,7 @@ export function ProductDetailModal({
                       onClick={() => handleSelectColor(c.name)}
                       className={`flex items-center gap-2 px-3 py-2 text-xs font-medium border cursor-pointer ${
                         active
-                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          ? 'border-red-700 bg-zinc-950 text-white'
                           : 'border-zinc-300 bg-white text-zinc-800 hover:border-zinc-950'
                       }`}
                     >
@@ -439,11 +443,21 @@ export function ProductDetailModal({
               </div>
             </div>
 
-            {/* Size Selector */}
+            {/* Size Selector + Interactive Size Chart Toggle */}
             <div className="space-y-2">
-              <span className="block text-xs font-semibold uppercase tracking-wider text-zinc-700">
-                Select Size
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-700">
+                  Select Size
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSizeChart((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-red-700 hover:underline cursor-pointer"
+                >
+                  <Ruler className="w-3.5 h-3.5" />
+                  <span>{showSizeChart ? 'Hide Size Chart' : 'Size Chart'}</span>
+                </button>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {product.sizes.map((size) => {
                   const active = selectedSize === size;
@@ -454,7 +468,7 @@ export function ProductDetailModal({
                       onClick={() => setSelectedSize(size)}
                       className={`min-w-[48px] h-10 px-3 text-xs font-bold border cursor-pointer ${
                         active
-                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          ? 'border-red-700 bg-red-700 text-white'
                           : 'border-zinc-300 bg-white text-zinc-900 hover:border-zinc-950'
                       }`}
                     >
@@ -463,6 +477,38 @@ export function ProductDetailModal({
                   );
                 })}
               </div>
+
+              {showSizeChart && (
+                <div className="mt-2 p-3 bg-zinc-50 border border-zinc-200 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-950">
+                    Men&apos;s Measurement Guide (Inches)
+                  </p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px] text-left tabular-nums">
+                      <thead>
+                        <tr className="border-b border-zinc-300 text-zinc-600">
+                          <th className="py-1 pr-2">Size</th>
+                          <th className="py-1 pr-2">Chest</th>
+                          <th className="py-1 pr-2">Length</th>
+                          <th className="py-1 pr-2">Shoulder</th>
+                          <th className="py-1">Waist</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-200 text-zinc-900">
+                        {SIZE_CHART_ROWS.map((row) => (
+                          <tr key={row.size}>
+                            <td className="py-1 pr-2 font-bold">{row.size}</td>
+                            <td className="py-1 pr-2">{row.chest}</td>
+                            <td className="py-1 pr-2">{row.length}</td>
+                            <td className="py-1 pr-2">{row.shoulder}</td>
+                            <td className="py-1">{row.waist}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Primary CTA Cluster */}
@@ -471,7 +517,7 @@ export function ProductDetailModal({
                 type="button"
                 disabled={outOfStock}
                 onClick={handleAddToCart}
-                className="flex-1 h-12 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-500 transition-colors cursor-pointer"
+                className="flex-1 h-12 bg-red-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-zinc-950 disabled:bg-zinc-300 disabled:text-zinc-500 transition-colors cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>
@@ -486,12 +532,12 @@ export function ProductDetailModal({
               <button
                 type="button"
                 onClick={handleWishlist}
-                className="w-12 h-12 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:border-zinc-950 cursor-pointer"
+                className="w-12 h-12 border border-zinc-300 flex items-center justify-center text-zinc-900 hover:border-red-700 cursor-pointer"
                 aria-label="Toggle wishlist"
               >
                 <Heart
                   className={`w-5 h-5 ${
-                    isWishlisted ? 'fill-red-600 text-red-600' : ''
+                    isWishlisted ? 'fill-red-700 text-red-700' : ''
                   }`}
                 />
               </button>
@@ -511,15 +557,16 @@ export function ProductDetailModal({
               {product.stitchingDetails && (
                 <div>
                   <span className="font-bold text-zinc-950 uppercase tracking-wider">
-                    Collar, Sleeve & Stitching Details:{' '}
+                    Collar, Sleeve &amp; Stitching Details:{' '}
                   </span>
                   <span>{product.stitchingDetails}</span>
                 </div>
               )}
               <div className="flex items-center gap-2 text-zinc-600 pt-1">
-                <ShieldCheck className="w-4 h-4 text-zinc-950 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-red-700 shrink-0" />
                 <span>
-                  Available online &amp; at Affordable Wears, 4/36, South St, Kuthukalvalasai, Tenkasi 627803
+                  Available online (UPI checkout · TN ₹49 delivery) &amp; at
+                  Affordable Wears, 4/36 South St, Kuthukalvalasai, Tenkasi
                 </span>
               </div>
             </div>
@@ -562,7 +609,7 @@ export function ProductDetailModal({
 
               <form onSubmit={handleReviewSubmit} className="space-y-2 pt-2">
                 {reviewError && (
-                  <p className="text-xs text-red-600">{reviewError}</p>
+                  <p className="text-xs text-red-700">{reviewError}</p>
                 )}
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-medium text-zinc-700">
@@ -590,12 +637,12 @@ export function ProductDetailModal({
                         ? 'Write your fabric & fit review...'
                         : 'Sign in to write a review'
                     }
-                    className="flex-1 h-9 px-3 text-xs border border-zinc-300 focus:outline-none focus:border-zinc-950"
+                    className="flex-1 h-9 px-3 text-xs border border-zinc-300 focus:outline-none focus:border-red-700"
                   />
                   <button
                     type="submit"
                     disabled={submittingReview}
-                    className="px-3 h-9 bg-zinc-950 text-white text-xs font-semibold hover:bg-zinc-800 cursor-pointer"
+                    className="px-3 h-9 bg-zinc-950 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
                   >
                     {customer ? 'Post' : 'Sign In'}
                   </button>
@@ -619,7 +666,7 @@ export function ProductDetailModal({
             <button
               type="button"
               onClick={() => setLightboxOpen(false)}
-              className="p-2 border border-zinc-700 hover:bg-zinc-800 cursor-pointer"
+              className="p-2 border border-zinc-700 hover:bg-red-700 cursor-pointer"
               aria-label="Close fullscreen gallery"
             >
               <X className="w-5 h-5" />
@@ -670,7 +717,7 @@ export function ProductDetailModal({
                 onClick={() => setActiveImageIndex(idx)}
                 className={`w-14 h-16 border-2 overflow-hidden cursor-pointer ${
                   idx === activeImageIndex
-                    ? 'border-white'
+                    ? 'border-red-600'
                     : 'border-zinc-700 opacity-60 hover:opacity-100'
                 }`}
               >
