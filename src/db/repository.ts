@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db } from './index';
 import {
   adminAccounts,
   banners,
@@ -18,7 +18,7 @@ import {
   type ProductColorOption,
   type ProductImageItem,
   type SavedAddress,
-} from './schema.ts';
+} from './schema';
 import {
   calculateStateDeliveryCharge,
   computeDiscountPercent,
@@ -27,7 +27,7 @@ import {
   ProductGender,
   slugifyText,
   validateUpiTransactionRef,
-} from '../lib/commerce.ts';
+} from '../lib/commerce';
 
 const INITIAL_CATEGORIES: Array<{
   name: string;

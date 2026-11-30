@@ -9,11 +9,13 @@ function resolveFirebaseProjectId(): string {
   if (fromEnv) return fromEnv;
 
   try {
-    const require = createRequire(import.meta.url);
-    const cfg = require('../../firebase-applet-config.json') as {
-      projectId?: string;
-    };
-    if (cfg?.projectId) return cfg.projectId;
+    if (typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' && import.meta.url) {
+      const require = createRequire(import.meta.url);
+      const cfg = require('../../firebase-applet-config.json') as {
+        projectId?: string;
+      };
+      if (cfg?.projectId) return cfg.projectId;
+    }
   } catch {
     // Fall back to reading from workspace root
   }

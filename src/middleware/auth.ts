@@ -3,8 +3,8 @@ import {
   AdminSessionClaims,
   CustomerSessionClaims,
   verifySessionToken,
-} from '../lib/authCrypto.ts';
-import { getAdminById, getCustomerById } from '../db/repository.ts';
+} from '../lib/authCrypto';
+import { getAdminById, getCustomerById } from '../db/repository';
 
 export interface AdminRequest extends Request {
   admin?: AdminSessionClaims;

@@ -234,5 +234,24 @@ test('isValidPostgresConnectionString accepts postgres(ql) URIs and rejects webs
   assert.equal(isValidPostgresConnectionString(''), false);
 });
 
+import { normalizeVercelApiUrl } from '../vercelEntry';
+
+test('normalizeVercelApiUrl preserves and reconstructs multi-segment /api/* routes from Vercel rewrites', () => {
+  assert.equal(
+    normalizeVercelApiUrl('/api/index?__aw_path=storefront/bootstrap'),
+    '/api/storefront/bootstrap'
+  );
+  assert.equal(
+    normalizeVercelApiUrl('/api/index?__aw_path=orders/track&orderId=AW-101'),
+    '/api/orders/track?orderId=AW-101'
+  );
+  assert.equal(
+    normalizeVercelApiUrl('/api/admin/auth/status?__aw_path=admin/auth/status'),
+    '/api/admin/auth/status'
+  );
+  assert.equal(normalizeVercelApiUrl('/api/health'), '/api/health');
+});
+
+
 
 
