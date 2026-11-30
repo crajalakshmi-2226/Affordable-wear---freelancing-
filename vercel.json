@@ -1,7 +1,7 @@
 {
   "functions": {
-    "api/index.cjs": {
-      "includeFiles": "firebase-applet-config.json"
+    "api/index.js": {
+      "includeFiles": "{api/_handler.cjs,firebase-applet-config.json}"
     }
   },
   "rewrites": [
