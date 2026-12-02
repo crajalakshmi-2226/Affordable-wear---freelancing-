@@ -2770,6 +2770,11 @@ function extractBearerToken(req) {
   const token = header.slice("Bearer ".length).trim();
   return token || null;
 }
+function extractOptionalCustomerClaims(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  return verifySessionToken(token, "customer");
+}
 async function requireAdmin(req, res, next) {
   const token = extractBearerToken(req);
   if (!token) {
@@ -2816,17 +2821,6 @@ async function requireCustomer(req, res, next) {
     console.error("Customer lookup error:", err);
     return res.status(500).json({ error: "Authentication verification failed." });
   }
-}
-async function requireVerifiedCustomer(req, res, next) {
-  await requireCustomer(req, res, () => {
-    if (!req.customer?.emailVerified) {
-      return res.status(403).json({
-        error: "Please verify your email address before placing an order.",
-        code: "EMAIL_NOT_VERIFIED"
-      });
-    }
-    next();
-  });
 }
 
 // src/serverApp.ts
@@ -3003,11 +2997,13 @@ function createApiApp() {
   });
   app2.post(
     "/api/products/:id/reviews",
-    requireCustomer,
     async (req, res) => {
+      const claims = extractOptionalCustomerClaims(req);
       const productId = Number(req.params.id);
       const rating = Number(req.body?.rating);
       const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+      const rawAuthorName = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "";
+      const authorName = claims?.fullName || (rawAuthorName.length >= 2 ? rawAuthorName : "Verified Shopper");
       if (!Number.isInteger(productId) || productId <= 0) {
         return res.status(400).json({ error: "Invalid product ID." });
       }
@@ -3020,8 +3016,8 @@ function createApiApp() {
       try {
         const review = await addProductReview({
           productId,
-          customerId: req.customer.sub,
-          authorName: req.customer.fullName,
+          customerId: claims ? claims.sub : null,
+          authorName,
           rating,
           comment
         });
@@ -4259,7 +4255,6 @@ function createApiApp() {
   );
   app2.post(
     "/api/customer/orders/upi-intent",
-    requireVerifiedCustomer,
     async (req, res) => {
       try {
         const shippingState = typeof req.body?.shippingState === "string" ? req.body.shippingState.trim() : "";
@@ -4304,16 +4299,18 @@ function createApiApp() {
   );
   app2.post(
     "/api/customer/orders",
-    requireVerifiedCustomer,
     async (req, res) => {
       try {
-        const customerName = typeof req.body?.customerName === "string" && req.body.customerName.trim().length >= 2 ? req.body.customerName.trim() : req.customer.fullName;
+        const claims = extractOptionalCustomerClaims(req);
+        const signedInCustomer = claims ? await getCustomerById(claims.sub) : null;
+        const customerName = typeof req.body?.customerName === "string" ? req.body.customerName.trim() : signedInCustomer?.fullName || "";
         const shippingAddress = typeof req.body?.shippingAddress === "string" ? req.body.shippingAddress.trim() : "";
         const shippingCity = typeof req.body?.shippingCity === "string" ? req.body.shippingCity.trim() : "";
         const shippingDistrict = typeof req.body?.shippingDistrict === "string" ? req.body.shippingDistrict.trim() : "";
         const shippingState = typeof req.body?.shippingState === "string" ? req.body.shippingState.trim() : "";
         const shippingPostalCode = typeof req.body?.shippingPostalCode === "string" ? req.body.shippingPostalCode.trim() : "";
         const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
+        const phoneDigits = phone.replace(/\D/g, "");
         const paymentMethodRaw = typeof req.body?.paymentMethod === "string" ? req.body.paymentMethod.trim().toUpperCase() : "";
         if (paymentMethodRaw !== "UPI") {
           return res.status(400).json({
@@ -4324,9 +4321,19 @@ function createApiApp() {
         const expectedTotalInr = req.body?.expectedTotalInr !== void 0 ? Number(req.body.expectedTotalInr) : void 0;
         const couponCode = typeof req.body?.couponCode === "string" ? req.body.couponCode.trim() : "";
         const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-        if (shippingAddress.length < 5 || shippingCity.length < 2 || shippingDistrict.length < 2 || shippingState.length < 2 || shippingPostalCode.length < 5 || phone.length < 10) {
+        if (customerName.length < 2) {
           return res.status(400).json({
-            error: "Complete House Address, City, District, State, PIN Code, and 10-digit Mobile Number are required."
+            error: "Full Name (minimum 2 characters) is required."
+          });
+        }
+        if (phoneDigits.length < 10) {
+          return res.status(400).json({
+            error: "A valid 10-digit Mobile Number is required."
+          });
+        }
+        if (shippingAddress.length < 5 || shippingCity.length < 2 || shippingDistrict.length < 2 || shippingState.length < 2 || shippingPostalCode.length < 5) {
+          return res.status(400).json({
+            error: "Complete Delivery Address (House/Street, City, District, State, PIN Code) is required."
           });
         }
         if (rawItems.length === 0) {
@@ -4347,8 +4354,8 @@ function createApiApp() {
           }
         }
         const order = await createCustomerOrder({
-          customerId: req.customer.sub,
-          customerEmail: req.customer.email,
+          customerId: signedInCustomer ? signedInCustomer.id : null,
+          customerEmail: signedInCustomer ? signedInCustomer.email : "guest@affordablewear.in",
           customerName,
           shippingAddress,
           shippingCity,

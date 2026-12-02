@@ -2103,7 +2103,7 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                           </span>
                           {order.paymentRef && <span>UTR: {order.paymentRef}</span>}
                           <span>
-                            Destination: {order.shippingCity}
+                            Destination: {order.shippingAddress}, {order.shippingCity}
                             {order.shippingDistrict
                               ? `, ${order.shippingDistrict}`
                               : ''}

@@ -180,17 +180,16 @@ export function ProductDetailModal({
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customer) {
-      onClose();
-      onRequireAuth();
-      return;
-    }
     setReviewError(null);
     setSubmittingReview(true);
     try {
       const res = await customerFetch(`/api/products/${product.id}/reviews`, {
         method: 'POST',
-        body: JSON.stringify({ rating: reviewRating, comment: reviewComment }),
+        body: JSON.stringify({
+          rating: reviewRating,
+          comment: reviewComment,
+          authorName: customer?.fullName || 'Verified Shopper',
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -633,11 +632,7 @@ export function ProductDetailModal({
                     type="text"
                     value={reviewComment}
                     onChange={(e) => setReviewComment(e.target.value)}
-                    placeholder={
-                      customer
-                        ? 'Write your fabric & fit review...'
-                        : 'Sign in to write a review'
-                    }
+                    placeholder="Write your fabric & fit review..."
                     className="flex-1 h-9 px-3 text-xs border border-zinc-300 focus:outline-none focus:border-red-700"
                   />
                   <button
@@ -645,7 +640,7 @@ export function ProductDetailModal({
                     disabled={submittingReview}
                     className="px-3 h-9 bg-zinc-950 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
                   >
-                    {customer ? 'Post' : 'Sign In'}
+                    Post
                   </button>
                 </div>
               </form>

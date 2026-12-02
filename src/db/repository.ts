@@ -1550,7 +1550,7 @@ export async function getProductReviews(productId: number) {
 
 export async function addProductReview(params: {
   productId: number;
-  customerId: number;
+  customerId: number | null;
   authorName: string;
   rating: number;
   comment: string;
@@ -2269,7 +2269,7 @@ export async function calculateOrderQuote(params: {
 }
 
 export async function createCustomerOrder(params: {
-  customerId: number;
+  customerId: number | null;
   customerEmail: string;
   customerName: string;
   shippingAddress: string;

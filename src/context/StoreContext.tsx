@@ -99,6 +99,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
 };
 
 const RECENT_STORAGE_KEY = 'aw_recently_viewed_ids';
+const WISHLIST_STORAGE_KEY = 'aw_wishlist_ids';
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
@@ -120,6 +121,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [shippingState, setShippingState] = useState('Tamil Nadu');
   const [appliedCoupon, setAppliedCoupon] = useState<CouponRecord | null>(null);
   const [wishlistProducts, setWishlistProducts] = useState<ProductRecord[]>([]);
+  const [guestWishlistIds, setGuestWishlistIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((x) => Number.isInteger(x));
+        }
+      }
+    } catch {
+      // Ignore storage read failure
+    }
+    return [];
+  });
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<number[]>(() => {
     try {
       const raw = localStorage.getItem(RECENT_STORAGE_KEY);
@@ -187,15 +202,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     void refreshWishlist();
   }, [refreshWishlist]);
 
+  const resolvedWishlistProducts = useMemo(() => {
+    if (customer && customerToken) {
+      return wishlistProducts;
+    }
+    return products.filter((p) => guestWishlistIds.includes(p.id));
+  }, [customer, customerToken, wishlistProducts, products, guestWishlistIds]);
+
   const wishlistIds = useMemo(
-    () => wishlistProducts.map((p) => p.id),
-    [wishlistProducts]
+    () => resolvedWishlistProducts.map((p) => p.id),
+    [resolvedWishlistProducts]
   );
 
   const toggleWishlist = useCallback(
     async (productId: number): Promise<{ requiresAuth?: boolean }> => {
       if (!customer || !customerToken) {
-        return { requiresAuth: true };
+        setGuestWishlistIds((prev) => {
+          const exists = prev.includes(productId);
+          const next = exists
+            ? prev.filter((id) => id !== productId)
+            : [productId, ...prev];
+          try {
+            localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage write errors
+          }
+          return next;
+        });
+        return {};
       }
       const exists = wishlistIds.includes(productId);
       const res = await customerFetch(`/api/customer/wishlist/${productId}`, {
@@ -478,7 +512,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         removeCoupon,
         pricing: rawPricing,
         wishlistIds,
-        wishlistProducts,
+        wishlistProducts: resolvedWishlistProducts,
         toggleWishlist,
         refreshWishlist,
         recentlyViewedIds,

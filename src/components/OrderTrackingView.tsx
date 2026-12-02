@@ -153,10 +153,10 @@ export function OrderTrackingView({
         </div>
         <button
           type="button"
-          onClick={() => navigate(customer ? '/orders' : '/login')}
+          onClick={() => navigate('/collections')}
           className="px-4 py-2.5 border border-zinc-700 text-xs font-bold uppercase tracking-wider text-white hover:border-red-600 cursor-pointer shrink-0 self-start sm:self-center"
         >
-          {customer ? 'My Order History' : 'Customer Sign In'}
+          Browse Storefront
         </button>
       </div>
 
@@ -434,19 +434,6 @@ export function OrderTrackingView({
                   <span className="font-mono">{trackedOrder.shippingPostalCode}</span>
                 </p>
               </div>
-              {!trackedOrder.isOwnerView && !customer && (
-                <p className="text-[11px] text-zinc-500 pt-2 border-t border-zinc-100">
-                  Signed in?{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/login')}
-                    className="text-red-700 font-semibold underline cursor-pointer"
-                  >
-                    Sign in as customer
-                  </button>{' '}
-                  to view unmasked street address &amp; UTR reference.
-                </p>
-              )}
             </div>
 
             <div className="border border-zinc-200 bg-white p-5 space-y-3 text-xs">

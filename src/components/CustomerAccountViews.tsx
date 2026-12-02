@@ -104,34 +104,64 @@ export function CustomerAccountViews({
     }
   }, [customer, pendingVerificationToken, loadOrders]);
 
-  if (!customer) {
+  useEffect(() => {
+    if (!customer && activeView !== 'wishlist') {
+      navigate(activeView === 'orders' ? '/track-order' : '/');
+    }
+  }, [customer, activeView, navigate]);
+
+  if (!customer && activeView === 'wishlist') {
     return (
-      <section className="max-w-3xl mx-auto px-4 py-20 text-center space-y-4">
-        <h1 className="font-display text-3xl font-bold text-zinc-950">
-          Customer Sign In Required
-        </h1>
-        <p className="text-sm text-zinc-600">
-          Sign in or register to view your wishlist, saved addresses, and order
-          tracking.
-        </p>
-        <div className="flex justify-center gap-3 pt-2">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-zinc-200">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
+              Saved Wishlist ({wishlistProducts.length})
+            </h1>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Save your favourite styles and add them to your cart anytime.
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => navigate('/login')}
-            className="px-6 py-3 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 cursor-pointer"
+            onClick={() => navigate('/collections')}
+            className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-950 cursor-pointer"
           >
-            Customer Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/signup')}
-            className="px-6 py-3 border border-zinc-300 text-zinc-950 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 cursor-pointer"
-          >
-            Create Account
+            Browse Collections
           </button>
         </div>
+
+        {wishlistProducts.length === 0 ? (
+          <div className="p-12 border border-zinc-200 text-center space-y-3">
+            <p className="text-sm text-zinc-600">
+              No items saved to your wishlist yet.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/collections')}
+              className="px-5 py-2.5 bg-red-700 text-white text-xs font-bold uppercase cursor-pointer"
+            >
+              Explore Products
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+            {wishlistProducts.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onSelect={onSelectProduct}
+                onRequireAuthForWishlist={() => {}}
+              />
+            ))}
+          </div>
+        )}
       </section>
     );
+  }
+
+  if (!customer) {
+    return null;
   }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -314,7 +344,7 @@ export function CustomerAccountViews({
                   key={product.id}
                   product={product}
                   onSelect={onSelectProduct}
-                  onRequireAuthForWishlist={() => navigate('/login')}
+                  onRequireAuthForWishlist={() => {}}
                 />
               ))}
             </div>

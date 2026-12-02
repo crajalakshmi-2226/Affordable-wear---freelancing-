@@ -23,6 +23,14 @@ function extractBearerToken(req: Request): string | null {
   return token || null;
 }
 
+export function extractOptionalCustomerClaims(
+  req: Request
+): CustomerSessionClaims | null {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  return verifySessionToken(token, 'customer');
+}
+
 export async function requireAdmin(
   req: AdminRequest,
   res: Response,

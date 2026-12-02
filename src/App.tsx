@@ -22,7 +22,6 @@ import { AdminAuthView } from './components/AdminAuthView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { BagDrawer } from './components/BagDrawer';
 import { CustomerAccountViews } from './components/CustomerAccountViews';
-import { CustomerAuthView } from './components/CustomerAuthView';
 import { InfoPagesView } from './components/InfoPagesView';
 import { Navbar } from './components/Navbar';
 import { OrderTrackingView } from './components/OrderTrackingView';
@@ -47,11 +46,11 @@ function parseRoute(pathname: string): AppRoute {
   if (pathname === '/combos') return '/combos';
   if (pathname === '/offers') return '/offers';
   if (pathname === '/wishlist') return '/wishlist';
-  if (pathname === '/orders') return '/orders';
+  if (pathname === '/orders') return '/track-order';
   if (pathname === '/track-order') return '/track-order';
-  if (pathname === '/account') return '/account';
-  if (pathname === '/login') return '/login';
-  if (pathname === '/signup') return '/signup';
+  if (pathname === '/account' || pathname === '/login' || pathname === '/signup') {
+    return '/';
+  }
   if (pathname === '/admin/login') return '/admin/login';
   if (pathname === '/admin') return '/admin';
   if (pathname === '/about') return '/about';
@@ -464,27 +463,14 @@ function StorefrontApp() {
           <AdminAuthView navigate={navigate} />
         ) : route === '/admin' ? (
           <AdminDashboard navigate={navigate} />
-        ) : route === '/login' || route === '/signup' ? (
-          <CustomerAuthView
-            mode={route === '/signup' ? 'signup' : 'login'}
-            navigate={navigate}
-          />
         ) : route === '/track-order' ? (
           <OrderTrackingView
             navigate={navigate}
             initialOrderId={trackedOrderQueryId}
           />
-        ) : route === '/account' ||
-          route === '/wishlist' ||
-          route === '/orders' ? (
+        ) : route === '/wishlist' ? (
           <CustomerAccountViews
-            activeView={
-              route === '/wishlist'
-                ? 'wishlist'
-                : route === '/orders'
-                  ? 'orders'
-                  : 'account'
-            }
+            activeView="wishlist"
             navigate={navigate}
             onTrackOrder={(orderNumber) => navigate('/track-order', orderNumber)}
             onSelectProduct={setSelectedProduct}
@@ -768,7 +754,7 @@ function StorefrontApp() {
                     key={product.id}
                     product={product}
                     onSelect={setSelectedProduct}
-                    onRequireAuthForWishlist={() => navigate('/login')}
+                    onRequireAuthForWishlist={() => {}}
                   />
                 ))}
               </div>
@@ -1065,7 +1051,7 @@ function StorefrontApp() {
                     key={product.id}
                     product={product}
                     onSelect={setSelectedProduct}
-                    onRequireAuthForWishlist={() => navigate('/login')}
+                    onRequireAuthForWishlist={() => {}}
                   />
                 ))}
               </div>
@@ -1165,7 +1151,7 @@ function StorefrontApp() {
                           key={product.id}
                           product={product}
                           onSelect={setSelectedProduct}
-                          onRequireAuthForWishlist={() => navigate('/login')}
+                          onRequireAuthForWishlist={() => {}}
                         />
                       ))}
                   </div>
@@ -1193,7 +1179,7 @@ function StorefrontApp() {
                             key={product.id}
                             product={product}
                             onSelect={setSelectedProduct}
-                            onRequireAuthForWishlist={() => navigate('/login')}
+                            onRequireAuthForWishlist={() => {}}
                           />
                         ))}
                       </div>
@@ -1230,7 +1216,7 @@ function StorefrontApp() {
                         key={product.id}
                         product={product}
                         onSelect={setSelectedProduct}
-                        onRequireAuthForWishlist={() => navigate('/login')}
+                        onRequireAuthForWishlist={() => {}}
                       />
                     ))}
                   </div>
@@ -1262,7 +1248,7 @@ function StorefrontApp() {
                         key={product.id}
                         product={product}
                         onSelect={setSelectedProduct}
-                        onRequireAuthForWishlist={() => navigate('/login')}
+                        onRequireAuthForWishlist={() => {}}
                       />
                     ))}
                   </div>
@@ -1288,7 +1274,7 @@ function StorefrontApp() {
                         key={`rv-${product.id}`}
                         product={product}
                         onSelect={setSelectedProduct}
-                        onRequireAuthForWishlist={() => navigate('/login')}
+                        onRequireAuthForWishlist={() => {}}
                       />
                     ))}
                   </div>
@@ -1572,15 +1558,6 @@ function StorefrontApp() {
                     Terms &amp; Conditions
                   </button>
                 </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/admin/login')}
-                    className="text-zinc-500 hover:text-zinc-300 cursor-pointer"
-                  >
-                    Owner Admin Portal
-                  </button>
-                </li>
               </ul>
             </div>
           </div>
@@ -1601,7 +1578,7 @@ function StorefrontApp() {
       <ProductDetailModal
         product={selectedProduct}
         onClose={() => setSelectedProduct(null)}
-        onRequireAuth={() => navigate('/login')}
+        onRequireAuth={() => {}}
       />
       <BagDrawer
         navigate={navigate}

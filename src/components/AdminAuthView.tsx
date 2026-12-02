@@ -126,23 +126,6 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
           />
         </div>
 
-        {/* Role Switcher Bar */}
-        <div className="grid grid-cols-2 border border-zinc-200 bg-zinc-50 p-1 text-xs font-bold uppercase tracking-wider">
-          <button
-            type="button"
-            onClick={() => navigate('/login')}
-            className="py-2 text-zinc-700 hover:text-zinc-950 cursor-pointer"
-          >
-            Customer Login
-          </button>
-          <button
-            type="button"
-            className="py-2 bg-zinc-950 text-white cursor-pointer"
-          >
-            Owner Login
-          </button>
-        </div>
-
         <div className="space-y-2 border-b border-zinc-100 pb-5">
           <div className="flex items-center gap-2 text-xs font-semibold text-red-700">
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />

@@ -110,15 +110,29 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
     e.preventDefault();
     setCheckoutError(null);
 
-    if (!customer) {
-      setIsBagOpen(false);
-      navigate('/login');
+    const trimmedName = (fullName || customer?.fullName || '').trim();
+    const phoneDigits = phone.replace(/\D/g, '');
+    const trimmedAddress = shippingAddress.trim();
+    const trimmedCity = shippingCity.trim();
+    const trimmedDistrict = shippingDistrict.trim();
+    const trimmedPostal = shippingPostalCode.trim();
+
+    if (trimmedName.length < 2) {
+      setCheckoutError('Please enter your Full Name.');
       return;
     }
-    if (!customer.emailVerified) {
-      setCheckoutError(
-        'Please verify your email address in My Account before placing an order.'
-      );
+    if (phoneDigits.length < 10) {
+      setCheckoutError('Please enter a valid 10-digit Mobile Number.');
+      return;
+    }
+    if (
+      trimmedAddress.length < 5 ||
+      trimmedCity.length < 2 ||
+      trimmedDistrict.length < 2 ||
+      !shippingState ||
+      trimmedPostal.length < 5
+    ) {
+      setCheckoutError('Please enter your complete delivery address.');
       return;
     }
 
@@ -133,12 +147,12 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
       const res = await customerFetch('/api/customer/orders', {
         method: 'POST',
         body: JSON.stringify({
-          customerName: fullName.trim() || customer.fullName,
-          shippingAddress,
-          shippingCity,
-          shippingDistrict,
+          customerName: trimmedName,
+          shippingAddress: trimmedAddress,
+          shippingCity: trimmedCity,
+          shippingDistrict: trimmedDistrict,
           shippingState,
-          shippingPostalCode,
+          shippingPostalCode: trimmedPostal,
           phone,
           paymentMethod: 'UPI',
           paymentRef: utrCheck.normalized,
@@ -484,23 +498,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
           ) : (
             /* Checkout Form (Full Details + Dynamic State + UPI-Only QR & UTR) */
             <form id="checkout-form" onSubmit={handleCheckout} className="space-y-4">
-              {!customer && (
-                <div className="p-3.5 bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                  <p className="font-semibold">
-                    Sign in required to place your order
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBagOpen(false);
-                      navigate('/login');
-                    }}
-                    className="px-3 py-1.5 bg-red-700 text-white text-xs font-semibold uppercase cursor-pointer"
-                  >
-                    Customer Sign In / Register
-                  </button>
-                </div>
-              )}
 
               {checkoutError && (
                 <div

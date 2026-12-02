@@ -97,9 +97,9 @@ import {
 import {
   AdminRequest,
   CustomerRequest,
+  extractOptionalCustomerClaims,
   requireAdmin,
   requireCustomer,
-  requireVerifiedCustomer,
 } from './middleware/auth';
 
 const isServerlessRuntime = Boolean(
@@ -309,12 +309,18 @@ export function createApiApp() {
 
   app.post(
     '/api/products/:id/reviews',
-    requireCustomer,
-    async (req: CustomerRequest, res: Response) => {
+    async (req: Request, res: Response) => {
+      const claims = extractOptionalCustomerClaims(req);
       const productId = Number(req.params.id);
       const rating = Number(req.body?.rating);
       const comment =
         typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+      const rawAuthorName =
+        typeof req.body?.authorName === 'string'
+          ? req.body.authorName.trim()
+          : '';
+      const authorName =
+        claims?.fullName || (rawAuthorName.length >= 2 ? rawAuthorName : 'Verified Shopper');
 
       if (!Number.isInteger(productId) || productId <= 0) {
         return res.status(400).json({ error: 'Invalid product ID.' });
@@ -331,8 +337,8 @@ export function createApiApp() {
       try {
         const review = await addProductReview({
           productId,
-          customerId: req.customer!.sub,
-          authorName: req.customer!.fullName,
+          customerId: claims ? claims.sub : null,
+          authorName,
           rating,
           comment,
         });
@@ -1871,11 +1877,10 @@ export function createApiApp() {
     }
   );
 
-  // UPI Payment Intent & QR Code Generation (Server-Authoritative Amount + State Delivery)
+  // UPI Payment Intent & Scanner Payload (Supports Guest & Signed-in Customers)
   app.post(
     '/api/customer/orders/upi-intent',
-    requireVerifiedCustomer,
-    async (req: CustomerRequest, res: Response) => {
+    async (req: Request, res: Response) => {
       try {
         const shippingState =
           typeof req.body?.shippingState === 'string'
@@ -1935,17 +1940,20 @@ export function createApiApp() {
     }
   );
 
-  // UPI-ONLY Customer Order Creation
+  // UPI-ONLY Customer & Guest Order Creation
   app.post(
     '/api/customer/orders',
-    requireVerifiedCustomer,
-    async (req: CustomerRequest, res: Response) => {
+    async (req: Request, res: Response) => {
       try {
+        const claims = extractOptionalCustomerClaims(req);
+        const signedInCustomer = claims
+          ? await getCustomerById(claims.sub)
+          : null;
+
         const customerName =
-          typeof req.body?.customerName === 'string' &&
-          req.body.customerName.trim().length >= 2
+          typeof req.body?.customerName === 'string'
             ? req.body.customerName.trim()
-            : req.customer!.fullName;
+            : signedInCustomer?.fullName || '';
         const shippingAddress =
           typeof req.body?.shippingAddress === 'string'
             ? req.body.shippingAddress.trim()
@@ -1968,6 +1976,7 @@ export function createApiApp() {
             : '';
         const phone =
           typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+        const phoneDigits = phone.replace(/\D/g, '');
         const paymentMethodRaw =
           typeof req.body?.paymentMethod === 'string'
             ? req.body.paymentMethod.trim().toUpperCase()
@@ -1994,17 +2003,26 @@ export function createApiApp() {
             : '';
         const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
 
+        if (customerName.length < 2) {
+          return res.status(400).json({
+            error: 'Full Name (minimum 2 characters) is required.',
+          });
+        }
+        if (phoneDigits.length < 10) {
+          return res.status(400).json({
+            error: 'A valid 10-digit Mobile Number is required.',
+          });
+        }
         if (
           shippingAddress.length < 5 ||
           shippingCity.length < 2 ||
           shippingDistrict.length < 2 ||
           shippingState.length < 2 ||
-          shippingPostalCode.length < 5 ||
-          phone.length < 10
+          shippingPostalCode.length < 5
         ) {
           return res.status(400).json({
             error:
-              'Complete House Address, City, District, State, PIN Code, and 10-digit Mobile Number are required.',
+              'Complete Delivery Address (House/Street, City, District, State, PIN Code) is required.',
           });
         }
         if (rawItems.length === 0) {
@@ -2044,8 +2062,10 @@ export function createApiApp() {
         }
 
         const order = await createCustomerOrder({
-          customerId: req.customer!.sub,
-          customerEmail: req.customer!.email,
+          customerId: signedInCustomer ? signedInCustomer.id : null,
+          customerEmail: signedInCustomer
+            ? signedInCustomer.email
+            : 'guest@affordablewear.in',
           customerName,
           shippingAddress,
           shippingCity,
