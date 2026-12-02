@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -7,18 +6,6 @@ import { getAuth } from 'firebase-admin/auth';
 function resolveFirebaseProjectId(): string {
   const fromEnv = process.env.FIREBASE_PROJECT_ID?.trim();
   if (fromEnv) return fromEnv;
-
-  try {
-    if (typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' && import.meta.url) {
-      const require = createRequire(import.meta.url);
-      const cfg = require('../../firebase-applet-config.json') as {
-        projectId?: string;
-      };
-      if (cfg?.projectId) return cfg.projectId;
-    }
-  } catch {
-    // Fall back to reading from workspace root
-  }
 
   try {
     const raw = fs.readFileSync(

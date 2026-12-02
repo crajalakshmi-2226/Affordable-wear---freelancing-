@@ -24,9 +24,37 @@ export function normalizeVercelApiUrl(rawUrl: string): string {
   return `${parsed.pathname}${suffix}`;
 }
 
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
 const app = createApiApp();
 
-export default function handler(req: Request, res: Response) {
-  req.url = normalizeVercelApiUrl(req.url || '/api');
-  return app(req, res);
+export default function handler(req: Request, res: Response): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    res.once('finish', done);
+    res.once('close', done);
+
+    try {
+      req.url = normalizeVercelApiUrl(req.url || '/api');
+      app(req, res);
+    } catch (err) {
+      console.error('Vercel API handler error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Internal API gateway error.' });
+      } else {
+        res.end();
+      }
+      done();
+    }
+  });
 }
