@@ -105,7 +105,7 @@ function verifySessionToken(token, expectedRole) {
 // src/lib/firebase-admin.ts
 import fs from "node:fs";
 import path from "node:path";
-import { getApps, initializeApp } from "firebase-admin/app";
+import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 function resolveFirebaseProjectId() {
   const fromEnv = process.env.FIREBASE_PROJECT_ID?.trim();
@@ -119,14 +119,12 @@ function resolveFirebaseProjectId() {
     if (parsed?.projectId) return parsed.projectId;
   } catch {
   }
-  return "prismatic-bison-5x4wp";
+  return "affordable-wear";
 }
-if (!getApps().length) {
-  initializeApp({
-    projectId: resolveFirebaseProjectId()
-  });
-}
-var adminAuth = getAuth();
+var adminApp = getApps().length ? getApp() : initializeApp({
+  projectId: resolveFirebaseProjectId()
+});
+var adminAuth = getAuth(adminApp);
 
 // src/lib/commerce.ts
 var PRIMARY_ORDER_STATUSES = [

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getApps, initializeApp } from 'firebase-admin/app';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
 function resolveFirebaseProjectId(): string {
@@ -18,13 +18,13 @@ function resolveFirebaseProjectId(): string {
     // Fall back to configured project ID
   }
 
-  return 'prismatic-bison-5x4wp';
+  return 'affordable-wear';
 }
 
-if (!getApps().length) {
-  initializeApp({
-    projectId: resolveFirebaseProjectId(),
-  });
-}
+const adminApp = getApps().length
+  ? getApp()
+  : initializeApp({
+      projectId: resolveFirebaseProjectId(),
+    });
 
-export const adminAuth = getAuth();
+export const adminAuth = getAuth(adminApp);
