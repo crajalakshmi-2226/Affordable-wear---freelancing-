@@ -27,6 +27,9 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
     loginCustomerWithGoogle,
     verifyCustomerEmail,
     resendCustomerVerification,
+    oauthRedirectPending,
+    oauthRedirectError,
+    clearOauthRedirectError,
   } = useAuth();
 
   const [selectedPortal, setSelectedPortal] = useState<'choose' | 'customer'>(
@@ -52,10 +55,18 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
   }, [mode, customer]);
 
   useEffect(() => {
+    if (oauthRedirectError?.portal === 'customer') {
+      setSelectedPortal('customer');
+      setError(oauthRedirectError.message);
+    }
+  }, [oauthRedirectError]);
+
+  useEffect(() => {
     if (customer?.emailVerified) {
+      clearOauthRedirectError();
       navigate('/account');
     }
-  }, [customer, navigate]);
+  }, [customer, navigate, clearOauthRedirectError]);
 
   useEffect(() => {
     if (pendingVerificationToken && !verificationCode) {
@@ -434,12 +445,16 @@ export function CustomerAuthView({ mode, navigate }: CustomerAuthViewProps) {
 
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || oauthRedirectPending}
           onClick={handleGoogle}
-          className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4 text-red-700" />
-          <span>Continue with Google</span>
+          <span>
+            {oauthRedirectPending
+              ? 'Completing Google Sign-In...'
+              : 'Continue with Google'}
+          </span>
         </button>
 
         <div className="pt-3 border-t border-zinc-100 text-center text-xs text-zinc-600">

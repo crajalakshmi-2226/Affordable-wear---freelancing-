@@ -1,8 +1,26 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import { apiUrl, describeBackendUnreachable } from '../lib/api';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import {
+  auth,
+  firebaseConfig,
+  googleAuthProvider,
+  isTemporaryVercelPreviewHost,
+  PRODUCTION_STORE_ORIGIN,
+} from '../lib/firebase';
 import type { AdminUser, CustomerUser, SavedAddress } from '../types';
+
+const GOOGLE_REDIRECT_PORTAL_KEY = 'aw_google_redirect_portal';
+
+export interface OAuthRedirectError {
+  portal: 'customer' | 'admin';
+  message: string;
+}
 
 interface AuthContextValue {
   // Strictly isolated customer session (in-memory only)
@@ -44,6 +62,10 @@ interface AuthContextValue {
   }) => Promise<{ error?: string }>;
   logoutAdmin: () => void;
   adminFetch: (url: string, init?: RequestInit) => Promise<Response>;
+
+  oauthRedirectPending: boolean;
+  oauthRedirectError: OAuthRedirectError | null;
+  clearOauthRedirectError: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -57,6 +79,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [oauthRedirectPending, setOauthRedirectPending] = useState(false);
+  const [oauthRedirectError, setOauthRedirectError] =
+    useState<OAuthRedirectError | null>(null);
+
+  const clearOauthRedirectError = useCallback(() => {
+    setOauthRedirectError(null);
+  }, []);
 
   const customerFetch = useCallback(
     async (url: string, init: RequestInit = {}) => {
@@ -101,19 +130,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const formatFirebasePopupError = (err: unknown): string => {
+  const formatFirebasePopupError = useCallback((err: unknown): string => {
     const code =
       typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: unknown }).code)
         : '';
     const host =
       typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    const projectId = firebaseConfig?.projectId || 'affordable-wear';
 
     if (code === 'auth/unauthorized-domain') {
-      return `Google Sign-In is not authorized for "${host}". Add "${host}" in Firebase Authentication -> Settings -> Authorized domains, or sign in with email and password above.`;
+      if (isTemporaryVercelPreviewHost(host)) {
+        return `Google Sign-In is blocked on this temporary Vercel preview URL ("${host}"). Open the production store (${PRODUCTION_STORE_ORIGIN}) to use Google Sign-In, or sign in with email and password above.`;
+      }
+      return `Google Sign-In is not authorized for "${host}" in Firebase project "${projectId}". Confirm "${host}" is listed under Firebase Authentication → Settings → Authorized domains, or sign in with email and password above.`;
     }
     if (code === 'auth/popup-blocked') {
-      return 'Browser blocked the Google pop-up window. Please allow pop-ups or use email and password sign in above.';
+      return 'Browser blocked the Google pop-up window. Please allow pop-ups, retry to continue via redirect, or sign in with email and password above.';
     }
     if (
       code === 'auth/popup-closed-by-user' ||
@@ -122,13 +155,121 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return 'Google sign-in window was closed before finishing.';
     }
     if (code === 'auth/operation-not-allowed') {
-      return 'Google Sign-In provider is not enabled in Firebase Authentication yet.';
+      return `Google Sign-In provider is not enabled in Firebase Authentication (project "${projectId}"). Enable Google sign-in in Firebase Console or use email and password above.`;
+    }
+    if (
+      code === 'auth/invalid-api-key' ||
+      code === 'auth/app-deleted' ||
+      code === 'auth/project-not-found'
+    ) {
+      return `Firebase authentication configuration error for project "${projectId}". Verify the web app credentials or sign in with email and password above.`;
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      return 'An account already exists with this email using another sign-in method. Sign in with your email and password above.';
     }
     if (code === 'auth/network-request-failed') {
       return 'Network error contacting Google authentication. Check your connection and try again.';
     }
     return 'Google sign-in could not complete. You can sign in or register with your email and password above.';
-  };
+  }, []);
+
+  const exchangeGoogleToken = useCallback(
+    async (
+      portal: 'customer' | 'admin',
+      idToken: string
+    ): Promise<{ error?: string }> => {
+      const endpoint =
+        portal === 'admin'
+          ? '/api/admin/auth/firebase-google'
+          : '/api/customer/auth/firebase-google';
+      const scope =
+        portal === 'admin' ? 'Owner portal' : 'Customer Google sign-in';
+
+      const res = await fetch(apiUrl(endpoint), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const { data, nonJson } = await safeParseJson(res);
+      if (nonJson) {
+        return {
+          error: describeBackendUnreachable(scope),
+        };
+      }
+      if (!res.ok) {
+        return {
+          error:
+            data.error ||
+            (portal === 'admin'
+              ? 'Owner Google sign-in verification failed.'
+              : 'Google sign-in verification failed.'),
+        };
+      }
+
+      if (portal === 'admin') {
+        setAdminToken(data.token);
+        setAdmin(data.admin);
+      } else {
+        setCustomerToken(data.token);
+        setCustomer(data.customer);
+        setPendingVerificationToken(null);
+      }
+      return {};
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!auth) return;
+    let active = true;
+    const rawPendingPortal =
+      typeof window !== 'undefined'
+        ? window.sessionStorage.getItem(GOOGLE_REDIRECT_PORTAL_KEY)
+        : null;
+    const portal: 'customer' | 'admin' =
+      rawPendingPortal === 'admin' ? 'admin' : 'customer';
+
+    if (rawPendingPortal) {
+      setOauthRedirectPending(true);
+    }
+
+    getRedirectResult(auth)
+      .then(async (cred) => {
+        if (!active) return;
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.removeItem(GOOGLE_REDIRECT_PORTAL_KEY);
+        }
+        if (!cred?.user) {
+          return;
+        }
+        const idToken = await cred.user.getIdToken();
+        const result = await exchangeGoogleToken(portal, idToken);
+        if (active && result.error) {
+          setOauthRedirectError({ portal, message: result.error });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.removeItem(GOOGLE_REDIRECT_PORTAL_KEY);
+        }
+        if (rawPendingPortal) {
+          setOauthRedirectError({
+            portal,
+            message: formatFirebasePopupError(err),
+          });
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setOauthRedirectPending(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [exchangeGoogleToken, formatFirebasePopupError]);
 
   const registerCustomer = useCallback(
     async (params: { fullName: string; email: string; password: string }) => {
@@ -187,6 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginCustomerWithGoogle = useCallback(async () => {
+    setOauthRedirectError(null);
     if (!auth || !googleAuthProvider) {
       return {
         error:
@@ -196,28 +338,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      const res = await fetch(apiUrl('/api/customer/auth/firebase-google'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const { data, nonJson } = await safeParseJson(res);
-      if (nonJson) {
-        return {
-          error: describeBackendUnreachable('Customer Google sign-in'),
-        };
-      }
-      if (!res.ok) {
-        return { error: data.error || 'Google sign-in verification failed.' };
-      }
-      setCustomerToken(data.token);
-      setCustomer(data.customer);
-      setPendingVerificationToken(null);
-      return {};
+      return await exchangeGoogleToken('customer', idToken);
     } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(GOOGLE_REDIRECT_PORTAL_KEY, 'customer');
+          }
+          await signInWithRedirect(auth, googleAuthProvider);
+          return {};
+        } catch (redirectErr: unknown) {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.removeItem(GOOGLE_REDIRECT_PORTAL_KEY);
+          }
+          return { error: formatFirebasePopupError(redirectErr) };
+        }
+      }
       return { error: formatFirebasePopupError(err) };
     }
-  }, []);
+  }, [exchangeGoogleToken, formatFirebasePopupError]);
 
   const verifyCustomerEmail = useCallback(async (token: string) => {
     try {
@@ -284,6 +430,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCustomer(null);
     setCustomerToken(null);
     setPendingVerificationToken(null);
+    if (auth) {
+      void signOut(auth).catch(() => undefined);
+    }
   }, []);
 
   const loginAdmin = useCallback(
@@ -314,6 +463,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginAdminWithGoogle = useCallback(async () => {
+    setOauthRedirectError(null);
     if (!auth || !googleAuthProvider) {
       return {
         error:
@@ -323,29 +473,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      const res = await fetch(apiUrl('/api/admin/auth/firebase-google'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const { data, nonJson } = await safeParseJson(res);
-      if (nonJson) {
-        return {
-          error: describeBackendUnreachable('Owner portal'),
-        };
-      }
-      if (!res.ok) {
-        return {
-          error: data.error || 'Owner Google sign-in verification failed.',
-        };
-      }
-      setAdminToken(data.token);
-      setAdmin(data.admin);
-      return {};
+      return await exchangeGoogleToken('admin', idToken);
     } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(GOOGLE_REDIRECT_PORTAL_KEY, 'admin');
+          }
+          await signInWithRedirect(auth, googleAuthProvider);
+          return {};
+        } catch (redirectErr: unknown) {
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.removeItem(GOOGLE_REDIRECT_PORTAL_KEY);
+          }
+          return { error: formatFirebasePopupError(redirectErr) };
+        }
+      }
       return { error: formatFirebasePopupError(err) };
     }
-  }, []);
+  }, [exchangeGoogleToken, formatFirebasePopupError]);
 
   const claimAdmin = useCallback(
     async (params: {
@@ -381,6 +534,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logoutAdmin = useCallback(() => {
     setAdmin(null);
     setAdminToken(null);
+    if (auth) {
+      void signOut(auth).catch(() => undefined);
+    }
   }, []);
 
   return (
@@ -404,6 +560,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         claimAdmin,
         logoutAdmin,
         adminFetch,
+        oauthRedirectPending,
+        oauthRedirectError,
+        clearOauthRedirectError,
       }}
     >
       {children}

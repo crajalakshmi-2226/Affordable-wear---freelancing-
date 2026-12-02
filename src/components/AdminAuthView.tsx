@@ -10,7 +10,15 @@ interface AdminAuthViewProps {
 }
 
 export function AdminAuthView({ navigate }: AdminAuthViewProps) {
-  const { admin, loginAdmin, loginAdminWithGoogle, claimAdmin } = useAuth();
+  const {
+    admin,
+    loginAdmin,
+    loginAdminWithGoogle,
+    claimAdmin,
+    oauthRedirectPending,
+    oauthRedirectError,
+    clearOauthRedirectError,
+  } = useAuth();
 
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
@@ -51,11 +59,18 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
 
   useEffect(() => {
     if (admin) {
+      clearOauthRedirectError();
       navigate('/admin');
       return;
     }
     void fetchStatus();
-  }, [admin, navigate]);
+  }, [admin, navigate, clearOauthRedirectError]);
+
+  useEffect(() => {
+    if (oauthRedirectError?.portal === 'admin') {
+      setError(oauthRedirectError.message);
+    }
+  }, [oauthRedirectError]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -260,12 +275,16 @@ export function AdminAuthView({ navigate }: AdminAuthViewProps) {
 
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || oauthRedirectPending}
                   onClick={handleOwnerGoogle}
-                  className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full h-11 border border-zinc-300 bg-white text-zinc-900 text-xs font-semibold hover:border-zinc-950 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4 text-red-700" />
-                  <span>Sign In with Owner Google Account</span>
+                  <span>
+                    {oauthRedirectPending
+                      ? 'Completing Owner Google Sign-In...'
+                      : 'Sign In with Owner Google Account'}
+                  </span>
                 </button>
               </>
             )}
