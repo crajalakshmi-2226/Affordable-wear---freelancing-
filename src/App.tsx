@@ -200,6 +200,10 @@ function StorefrontApp() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    const resolved = parseRoute(window.location.pathname);
+    if (resolved === '/' && window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
     const onPopState = () => {
       setRoute(parseRoute(window.location.pathname));
       setTrackedOrderQueryId(
