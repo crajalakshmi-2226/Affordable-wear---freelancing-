@@ -31,6 +31,8 @@ import {
   formatInr,
   INDIAN_STATES,
   OFFICIAL_LOGO_URL,
+  OFFICIAL_UPI_PAYEE_NAME,
+  OFFICIAL_UPI_SCANNER_URL,
   PRIMARY_ORDER_STATUSES,
 } from '../lib/commerce';
 import type {
@@ -2323,10 +2325,27 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                   </div>
 
                   <h2 className="font-display text-lg font-bold text-zinc-950">
-                    Merchant UPI QR Configuration
+                    Official Active UPI Payment Scanner
                   </h2>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row items-center gap-5">
+                    <img
+                      src={OFFICIAL_UPI_SCANNER_URL}
+                      alt={`Official PhonePe UPI Payment Scanner — ${OFFICIAL_UPI_PAYEE_NAME}`}
+                      className="w-48 border border-zinc-200 bg-white object-contain shrink-0"
+                    />
+                    <div className="space-y-1.5 text-xs text-zinc-700">
+                      <p className="font-bold text-sm text-zinc-950">
+                        Payee Name: {OFFICIAL_UPI_PAYEE_NAME}
+                      </p>
+                      <p>
+                        All online customer checkouts and Tenkasi Store POS UPI
+                        payments use <strong>only this PhonePe QR scanner</strong>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100">
                     <div>
                       <label className="block text-xs font-medium text-zinc-700 mb-1">
                         Merchant UPI ID (VPA)
@@ -2756,6 +2775,19 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                           <span>Store QR / UPI</span>
                         </label>
                       </div>
+
+                      {posPayment === 'STORE_UPI' && (
+                        <div className="p-3 bg-zinc-50 border border-zinc-200 text-center space-y-2">
+                          <img
+                            src={OFFICIAL_UPI_SCANNER_URL}
+                            alt={`Official PhonePe UPI Payment Scanner — ${OFFICIAL_UPI_PAYEE_NAME}`}
+                            className="w-44 mx-auto border border-zinc-200 bg-white object-contain"
+                          />
+                          <p className="text-[11px] font-bold text-zinc-900">
+                            Scan PhonePe QR ({OFFICIAL_UPI_PAYEE_NAME})
+                          </p>
+                        </div>
+                      )}
 
                       <button
                         type="submit"

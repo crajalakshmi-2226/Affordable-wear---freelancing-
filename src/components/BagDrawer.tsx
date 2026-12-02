@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
-  Copy,
-  ExternalLink,
+  Download,
   Minus,
   Plus,
   QrCode,
@@ -20,6 +19,8 @@ import {
   calculateStateDeliveryCharge,
   formatInr,
   INDIAN_STATES,
+  OFFICIAL_UPI_PAYEE_NAME,
+  OFFICIAL_UPI_SCANNER_URL,
   validateUpiTransactionRef,
 } from '../lib/commerce';
 import type { AppRoute, OrderRecord } from '../types';
@@ -27,16 +28,6 @@ import type { AppRoute, OrderRecord } from '../types';
 interface BagDrawerProps {
   navigate: (route: AppRoute) => void;
   onTrackOrder?: (orderNumber: string) => void;
-}
-
-interface UpiIntentPayload {
-  totalInr: number;
-  deliveryChargeInr: number;
-  merchantUpiId: string;
-  payeeName: string;
-  upiUri: string;
-  qrDataUrl: string;
-  referenceId: string;
 }
 
 export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
@@ -70,9 +61,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
   const [phone, setPhone] = useState('');
 
   // UPI Payment Verification State
-  const [upiIntent, setUpiIntent] = useState<UpiIntentPayload | null>(null);
-  const [loadingUpi, setLoadingUpi] = useState(false);
-  const [copiedUpi, setCopiedUpi] = useState(false);
   const [paymentRef, setPaymentRef] = useState('');
 
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -101,11 +89,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
     }
   }, [customer, fullName, phone, shippingAddress, setShippingState]);
 
-  // Reset UPI intent whenever cart or state changes so QR always reflects exact payable amount
-  useEffect(() => {
-    setUpiIntent(null);
-  }, [shippingState, pricing.finalTotalInr]);
-
   if (!isBagOpen) return null;
 
   const tnRate = calculateStateDeliveryCharge('Tamil Nadu', deliveryRates);
@@ -120,73 +103,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
       setCouponError(res.error);
     } else {
       setCouponInput('');
-    }
-  };
-
-  const handleGenerateUpiQr = async () => {
-    setCheckoutError(null);
-    if (!customer) {
-      setIsBagOpen(false);
-      navigate('/login');
-      return;
-    }
-    if (!customer.emailVerified) {
-      setCheckoutError(
-        'Verify your email address in My Account before making a UPI payment.'
-      );
-      return;
-    }
-    if (
-      shippingAddress.trim().length < 5 ||
-      shippingCity.trim().length < 2 ||
-      shippingDistrict.trim().length < 2 ||
-      shippingPostalCode.trim().length < 5 ||
-      phone.trim().length < 10
-    ) {
-      setCheckoutError(
-        'Enter your complete House Address, City, District, State, PIN Code, and 10-digit Mobile Number first.'
-      );
-      return;
-    }
-
-    setLoadingUpi(true);
-    try {
-      const res = await customerFetch('/api/customer/orders/upi-intent', {
-        method: 'POST',
-        body: JSON.stringify({
-          shippingState,
-          couponCode: appliedCoupon?.code || '',
-          items: cart.map((item) => ({
-            itemType: item.itemType,
-            productId: item.productId,
-            comboId: item.comboId,
-            selectedSize: item.selectedSize,
-            selectedColor: item.selectedColor,
-            quantity: item.quantity,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setCheckoutError(data.error || 'Unable to generate UPI QR.');
-        return;
-      }
-      setUpiIntent(data);
-    } catch {
-      setCheckoutError('Network error generating UPI QR.');
-    } finally {
-      setLoadingUpi(false);
-    }
-  };
-
-  const handleCopyUpi = async () => {
-    if (!upiIntent) return;
-    try {
-      await navigator.clipboard.writeText(upiIntent.merchantUpiId);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
-    } catch {
-      // Ignore clipboard rejection in restricted contexts
     }
   };
 
@@ -226,7 +142,7 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
           phone,
           paymentMethod: 'UPI',
           paymentRef: utrCheck.normalized,
-          expectedTotalInr: upiIntent?.totalInr ?? pricing.finalTotalInr,
+          expectedTotalInr: pricing.finalTotalInr,
           couponCode: appliedCoupon?.code || '',
           items: cart.map((item) => ({
             itemType: item.itemType,
@@ -246,7 +162,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
       setConfirmedOrder(data.order);
       clearCart();
       setPaymentRef('');
-      setUpiIntent(null);
       setStep('confirmed');
       await refreshStorefront();
     } catch {
@@ -260,7 +175,6 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
     setStep('cart');
     setConfirmedOrder(null);
     setCheckoutError(null);
-    setUpiIntent(null);
     setIsBagOpen(false);
   };
 
@@ -765,59 +679,38 @@ export function BagDrawer({ navigate, onTrackOrder }: BagDrawerProps) {
                 </div>
 
                 <p className="text-[11px] text-zinc-600 leading-relaxed">
-                  Pay securely via GPay, PhonePe, Paytm, or BHIM UPI. Cash on
-                  Delivery is disabled. Exact payable amount:{' '}
+                  Scan our official PhonePe UPI scanner below using PhonePe,
+                  GPay, Paytm, or BHIM. Cash on Delivery is disabled. Exact
+                  payable amount:{' '}
                   <strong className="text-zinc-950">
                     {formatInr(pricing.finalTotalInr)}
                   </strong>
                   .
                 </p>
 
-                {!upiIntent ? (
-                  <button
-                    type="button"
-                    disabled={loadingUpi}
-                    onClick={handleGenerateUpiQr}
-                    className="w-full h-10 bg-zinc-950 text-white text-xs font-bold uppercase tracking-wider hover:bg-red-700 cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <QrCode className="w-4 h-4" />
-                    <span>
-                      {loadingUpi
-                        ? 'Generating Live QR...'
-                        : `Generate UPI QR Code (${formatInr(pricing.finalTotalInr)})`}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="bg-white border border-zinc-200 p-3 space-y-3 text-center">
-                    <img
-                      src={upiIntent.qrDataUrl}
-                      alt="Affordable Wear UPI Payment QR"
-                      className="w-44 h-44 mx-auto border border-zinc-200"
-                    />
-                    <div className="text-xs space-y-1">
-                      <p className="font-bold text-zinc-950">
-                        Scan &amp; Pay {formatInr(upiIntent.totalInr)}
-                      </p>
-                      <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-zinc-700">
-                        <span>{upiIntent.merchantUpiId}</span>
-                        <button
-                          type="button"
-                          onClick={handleCopyUpi}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-zinc-300 text-[10px] hover:border-red-700 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                          {copiedUpi ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                      <a
-                        href={upiIntent.upiUri}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 underline mt-1"
-                      >
-                        Open UPI App Directly <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
+                <div className="bg-white border border-zinc-200 p-3.5 space-y-2.5 text-center">
+                  <img
+                    src={OFFICIAL_UPI_SCANNER_URL}
+                    alt={`Official PhonePe UPI Payment Scanner — ${OFFICIAL_UPI_PAYEE_NAME}`}
+                    className="w-60 max-w-full mx-auto border border-zinc-200 object-contain"
+                  />
+                  <div className="text-xs space-y-1.5">
+                    <p className="font-bold text-zinc-950">
+                      Scan &amp; Pay {formatInr(pricing.finalTotalInr)}
+                    </p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700">
+                      Payee: {OFFICIAL_UPI_PAYEE_NAME} · PhonePe / Any UPI App
+                    </p>
+                    <a
+                      href={OFFICIAL_UPI_SCANNER_URL}
+                      download="affordable-wear-phonepe-upi-qr.jpg"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-zinc-300 bg-zinc-50 text-[11px] font-semibold text-zinc-900 hover:border-red-700 hover:text-red-700"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download / Save QR to Pay on Mobile</span>
+                    </a>
                   </div>
-                )}
+                </div>
 
                 <div className="space-y-1 text-left">
                   <label

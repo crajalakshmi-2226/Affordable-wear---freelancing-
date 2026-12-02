@@ -31,6 +31,11 @@ export const PRIMARY_OWNER_EMAIL = 'awtenkasi@gmail.com';
 export const OFFICIAL_LOGO_URL =
   '/assets/aistudio/IMG-20261130-WA0001_00d5b94d.jpg';
 
+export const OFFICIAL_UPI_SCANNER_URL =
+  '/assets/aistudio/IMG-20261202-WA0001_37dcdf59.jpg';
+
+export const OFFICIAL_UPI_PAYEE_NAME = 'DHANASEKARAN';
+
 export function isAllowedCorsOrigin(
   origin: string,
   allowedOriginsEnv = '',

@@ -8,6 +8,8 @@ import {
   formatInr,
   isValidImageUrl,
   isValidOrderStatus,
+  OFFICIAL_UPI_PAYEE_NAME,
+  OFFICIAL_UPI_SCANNER_URL,
   PAYMENT_METHODS,
   slugifyText,
   validateEmailFormat,
@@ -250,6 +252,14 @@ test('normalizeVercelApiUrl preserves and reconstructs multi-segment /api/* rout
     '/api/admin/auth/status'
   );
   assert.equal(normalizeVercelApiUrl('/api/health'), '/api/health');
+});
+
+test('official PhonePe UPI scanner configuration points exclusively to DHANASEKARAN QR image', () => {
+  assert.equal(
+    OFFICIAL_UPI_SCANNER_URL,
+    '/assets/aistudio/IMG-20261202-WA0001_37dcdf59.jpg'
+  );
+  assert.equal(OFFICIAL_UPI_PAYEE_NAME, 'DHANASEKARAN');
 });
 
 

@@ -305,7 +305,7 @@ export function InfoPagesView({ route, navigate }: InfoPagesViewProps) {
             {[
               {
                 q: 'What payment methods are supported for online orders?',
-                a: 'All online orders use instant UPI payment (GPay, PhonePe, Paytm, BHIM) via dynamic QR code and verified UTR reference ID. Cash on Delivery is disabled for online orders.',
+                a: 'All online orders use instant UPI payment (PhonePe, GPay, Paytm, BHIM) via our official PhonePe / UPI QR scanner (DHANASEKARAN) and verified UTR reference ID. Cash on Delivery is disabled for online orders.',
               },
               {
                 q: 'How much is the delivery charge?',

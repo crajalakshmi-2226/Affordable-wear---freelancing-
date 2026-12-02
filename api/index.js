@@ -10,7 +10,6 @@ import crypto2 from "node:crypto";
 import fs2 from "node:fs";
 import path2 from "node:path";
 import express from "express";
-import QRCode from "qrcode";
 
 // src/lib/authCrypto.ts
 import crypto from "node:crypto";
@@ -147,6 +146,8 @@ var ORDER_STATUSES = [
 ];
 var GENDERS = ["MEN", "UNISEX"];
 var PRIMARY_OWNER_EMAIL = "awtenkasi@gmail.com";
+var OFFICIAL_UPI_SCANNER_URL = "/assets/aistudio/IMG-20261202-WA0001_37dcdf59.jpg";
+var OFFICIAL_UPI_PAYEE_NAME = "DHANASEKARAN";
 function isAllowedCorsOrigin(origin, allowedOriginsEnv = "", appUrlEnv = "") {
   const trimmed = origin.trim();
   if (!trimmed || trimmed === "*") return false;
@@ -234,17 +235,6 @@ function validateUpiTransactionRef(ref) {
     };
   }
   return { valid: true, normalized: cleaned };
-}
-function buildUpiPaymentUri(params) {
-  const query = new URLSearchParams({
-    pa: params.upiId.trim(),
-    pn: params.payeeName.trim() || "Affordable Wear",
-    am: Number(params.amountInr).toFixed(2),
-    cu: "INR",
-    tr: params.trRef.trim(),
-    tn: params.transactionNote.trim()
-  });
-  return `upi://pay?${query.toString()}`;
 }
 function slugifyText(text2) {
   return text2.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item";
@@ -4289,33 +4279,19 @@ function createApiApp() {
           selectedColor: String(item?.selectedColor || "").trim(),
           quantity: Number(item?.quantity)
         }));
-        const [quote, settings] = await Promise.all([
-          calculateOrderQuote({
-            shippingState,
-            couponCode,
-            items: parsedItems
-          }),
-          getStoreSettings()
-        ]);
+        const quote = await calculateOrderQuote({
+          shippingState,
+          couponCode,
+          items: parsedItems
+        });
         const referenceId = `AW${Date.now().toString(36).toUpperCase()}`;
-        const upiUri = buildUpiPaymentUri({
-          upiId: settings.upiId || "awtenkasi@okicici",
-          payeeName: settings.upiPayeeName || "Affordable Wear",
-          amountInr: quote.totalInr,
-          transactionNote: `Affordable Wear Order (${shippingState})`,
-          trRef: referenceId
-        });
-        const qrDataUrl = await QRCode.toDataURL(upiUri, {
-          width: 240,
-          margin: 1,
-          color: { dark: "#09090B", light: "#FFFFFF" }
-        });
         res.json({
           ...quote,
-          merchantUpiId: settings.upiId || "awtenkasi@okicici",
-          payeeName: settings.upiPayeeName || "Affordable Wear",
-          upiUri,
-          qrDataUrl,
+          merchantUpiId: "",
+          payeeName: OFFICIAL_UPI_PAYEE_NAME,
+          upiUri: "",
+          qrDataUrl: OFFICIAL_UPI_SCANNER_URL,
+          scannerImageUrl: OFFICIAL_UPI_SCANNER_URL,
           referenceId
         });
       } catch (error) {

@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Request, Response } from 'express';
-import QRCode from 'qrcode';
 import {
   createEmailVerificationToken,
   hashPassword,
@@ -17,7 +16,6 @@ import {
 } from './lib/authCrypto';
 import { adminAuth } from './lib/firebase-admin';
 import {
-  buildUpiPaymentUri,
   isAllowedCorsOrigin,
   isValidGender,
   isValidImageUrl,
@@ -25,6 +23,8 @@ import {
   maskRecipientName,
   maskStreetAddress,
   normalizeOrderTrackingCode,
+  OFFICIAL_UPI_PAYEE_NAME,
+  OFFICIAL_UPI_SCANNER_URL,
   PRIMARY_OWNER_EMAIL,
   validateEmailFormat,
   validatePasswordStrength,
@@ -1904,35 +1904,21 @@ export function createApiApp() {
           quantity: Number(item?.quantity),
         }));
 
-        const [quote, settings] = await Promise.all([
-          calculateOrderQuote({
-            shippingState,
-            couponCode,
-            items: parsedItems,
-          }),
-          getStoreSettings(),
-        ]);
+        const quote = await calculateOrderQuote({
+          shippingState,
+          couponCode,
+          items: parsedItems,
+        });
 
         const referenceId = `AW${Date.now().toString(36).toUpperCase()}`;
-        const upiUri = buildUpiPaymentUri({
-          upiId: settings.upiId || 'awtenkasi@okicici',
-          payeeName: settings.upiPayeeName || 'Affordable Wear',
-          amountInr: quote.totalInr,
-          transactionNote: `Affordable Wear Order (${shippingState})`,
-          trRef: referenceId,
-        });
-        const qrDataUrl = await QRCode.toDataURL(upiUri, {
-          width: 240,
-          margin: 1,
-          color: { dark: '#09090B', light: '#FFFFFF' },
-        });
 
         res.json({
           ...quote,
-          merchantUpiId: settings.upiId || 'awtenkasi@okicici',
-          payeeName: settings.upiPayeeName || 'Affordable Wear',
-          upiUri,
-          qrDataUrl,
+          merchantUpiId: '',
+          payeeName: OFFICIAL_UPI_PAYEE_NAME,
+          upiUri: '',
+          qrDataUrl: OFFICIAL_UPI_SCANNER_URL,
+          scannerImageUrl: OFFICIAL_UPI_SCANNER_URL,
           referenceId,
         });
       } catch (error) {
