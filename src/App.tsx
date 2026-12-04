@@ -27,7 +27,7 @@ import { Navbar } from './components/Navbar';
 import { OrderTrackingView } from './components/OrderTrackingView';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { mediaUrl } from './lib/api';
 import { formatInr, OFFICIAL_LOGO_URL } from './lib/commerce';
@@ -161,6 +161,7 @@ function ComboOfferCard({ combo }: { combo: ComboRecord }) {
 }
 
 function StorefrontApp() {
+  const { admin } = useAuth();
   const {
     products,
     categories,
@@ -205,6 +206,13 @@ function StorefrontApp() {
       window.history.replaceState({}, '', '/');
     }
     const onPopState = () => {
+      if (admin) {
+        if (window.location.pathname !== '/admin') {
+          window.history.replaceState({}, '', '/admin');
+        }
+        setRoute('/admin');
+        return;
+      }
       setRoute(parseRoute(window.location.pathname));
       setTrackedOrderQueryId(
         new URLSearchParams(window.location.search).get('orderId') || ''
@@ -212,20 +220,52 @@ function StorefrontApp() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [admin]);
 
-  const navigate = useCallback((nextRoute: AppRoute, orderId?: string) => {
-    const targetUrl =
-      nextRoute === '/track-order' && orderId
-        ? `/track-order?orderId=${encodeURIComponent(orderId)}`
-        : nextRoute;
-    if (window.location.pathname + window.location.search !== targetUrl) {
-      window.history.pushState({}, '', targetUrl);
+  const wasAdminSignedInRef = useRef<boolean>(Boolean(admin));
+
+  useEffect(() => {
+    if (admin) {
+      wasAdminSignedInRef.current = true;
+      if (window.location.pathname !== '/admin') {
+        window.history.replaceState({}, '', '/admin');
+      }
+      if (route !== '/admin') {
+        setRoute('/admin');
+      }
+    } else if (wasAdminSignedInRef.current) {
+      wasAdminSignedInRef.current = false;
+      if (window.location.pathname.startsWith('/admin')) {
+        window.history.replaceState({}, '', '/');
+      }
+      if (route === '/admin') {
+        setRoute('/');
+      }
     }
-    setTrackedOrderQueryId(orderId || '');
-    setRoute(nextRoute);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [admin, route]);
+
+  const navigate = useCallback(
+    (nextRoute: AppRoute, orderId?: string) => {
+      if (admin && nextRoute !== '/admin') {
+        if (window.location.pathname !== '/admin') {
+          window.history.replaceState({}, '', '/admin');
+        }
+        setRoute('/admin');
+        return;
+      }
+      const targetUrl =
+        nextRoute === '/track-order' && orderId
+          ? `/track-order?orderId=${encodeURIComponent(orderId)}`
+          : nextRoute;
+      if (window.location.pathname + window.location.search !== targetUrl) {
+        window.history.pushState({}, '', targetUrl);
+      }
+      setTrackedOrderQueryId(orderId || '');
+      setRoute(nextRoute);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [admin]
+  );
 
   const openCollection = (cat: CategoryRecord) => {
     navigate(`/collection/${cat.slug}`);
@@ -453,6 +493,17 @@ function StorefrontApp() {
       ))}
     </div>
   );
+
+  // Lock authenticated owners inside the private Owner Portal until explicit Sign Out
+  if (admin) {
+    return (
+      <div className="min-h-screen flex flex-col bg-zinc-50 text-zinc-950">
+        <main className="flex-1">
+          <AdminDashboard navigate={navigate} />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-zinc-950">

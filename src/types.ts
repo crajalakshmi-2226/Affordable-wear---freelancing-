@@ -135,6 +135,7 @@ export interface OrderRecord {
   paymentMethod: string;
   paymentStatus: string;
   paymentRef: string;
+  paymentScreenshotUrl?: string;
   couponCode: string;
   status: OrderStatus;
   returnReason: string;
@@ -177,12 +178,18 @@ export interface TrackedOrderInfo {
   paymentMethod: string;
   paymentStatus: string;
   paymentRef: string;
+  paymentScreenshotUrl?: string;
+  couponCode?: string;
   recipientName: string;
+  phone?: string;
   shippingAddress: string;
   shippingCity: string;
   shippingDistrict: string;
   shippingState: string;
   shippingPostalCode: string;
+  subtotalCents?: number;
+  discountTotalCents?: number;
+  couponDiscountInr?: number;
   deliveryChargeInr: number;
   totalCents: number;
   returnReason: string;

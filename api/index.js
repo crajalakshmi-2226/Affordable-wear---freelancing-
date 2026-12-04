@@ -16,7 +16,14 @@ import crypto from "node:crypto";
 var EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
 function getSigningSecret() {
   const configured = process.env.SESSION_SECRET?.trim();
-  return configured && configured.length >= 16 ? configured : EPHEMERAL_FALLBACK_SECRET;
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  const stableSeed = process.env.DATABASE_URL?.trim() || process.env.ADMIN_PASSWORD?.trim() || process.env.FIREBASE_PROJECT_ID?.trim() || "";
+  if (stableSeed) {
+    return crypto.createHmac("sha256", "affordable-wear-session-key-v1").update(stableSeed).digest("hex");
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -219,7 +226,7 @@ function calculateStateDeliveryCharge(stateName, configuredRates = []) {
   return 80;
 }
 function validateUpiTransactionRef(ref) {
-  const cleaned = ref.trim().toUpperCase().replace(/\s+/g, "");
+  const cleaned = ref.trim().toUpperCase().replace(/[\s:-]+/g, "");
   if (!cleaned) {
     return {
       valid: false,
@@ -255,6 +262,36 @@ function isValidImageUrl(url) {
     return false;
   }
 }
+function validatePaymentScreenshot(value) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed) {
+    return {
+      valid: false,
+      normalized: "",
+      error: "Please attach your UPI payment screenshot before confirming your order."
+    };
+  }
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{20,}$/i.test(
+    trimmed
+  )) {
+    if (trimmed.length > 45e5) {
+      return {
+        valid: false,
+        normalized: "",
+        error: "Payment screenshot file is too large. Please upload an image under 3 MB."
+      };
+    }
+    return { valid: true, normalized: trimmed };
+  }
+  if ((trimmed.startsWith("/uploads/") || trimmed.startsWith("/assets/")) && !trimmed.includes("..") && !/[<>"'\s]/.test(trimmed)) {
+    return { valid: true, normalized: trimmed };
+  }
+  return {
+    valid: false,
+    normalized: "",
+    error: "Invalid payment screenshot format. Please attach a valid PNG, JPG, or WebP payment screenshot."
+  };
+}
 function validateEmailFormat(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
@@ -287,20 +324,6 @@ function normalizeOrderTrackingCode(input) {
     };
   }
   return { valid: true, normalized: cleaned };
-}
-function maskRecipientName(name) {
-  const trimmed = name.trim();
-  if (!trimmed) return "Customer";
-  return trimmed.split(/\s+/).map((part) => {
-    if (part.length <= 2) return `${part.charAt(0)}*`;
-    return `${part.slice(0, 2)}${"*".repeat(Math.min(4, part.length - 2))}`;
-  }).join(" ");
-}
-function maskStreetAddress(address) {
-  const trimmed = address.trim();
-  if (!trimmed) return "Verified Delivery Address";
-  if (trimmed.length <= 6) return "***";
-  return `*** ${trimmed.slice(-Math.min(12, Math.floor(trimmed.length / 2)))}`;
 }
 function isValidGender(gender) {
   return GENDERS.includes(gender);
@@ -647,6 +670,7 @@ var orders = pgTable("orders", {
   paymentMethod: text("payment_method").default("UPI").notNull(),
   paymentStatus: text("payment_status").default("Payment Confirmed").notNull(),
   paymentRef: text("payment_ref").default("").notNull(),
+  paymentScreenshotUrl: text("payment_screenshot_url").default("").notNull(),
   couponCode: text("coupon_code").default("").notNull(),
   status: text("status").default("Order Placed").notNull(),
   returnReason: text("return_reason").default("").notNull(),
@@ -818,6 +842,12 @@ async function ensureDatabaseSchema() {
             to_regclass('public.order_items') AS order_item_tbl
         `);
         const row = check.rows?.[0] ?? {};
+        if (row.order_tbl !== null) {
+          await db.execute(sql`
+            ALTER TABLE orders
+            ADD COLUMN IF NOT EXISTS payment_screenshot_url text NOT NULL DEFAULT '';
+          `);
+        }
         const allExist = Object.values(row).every((val) => val !== null);
         if (allExist) return;
         await db.execute(sql`
@@ -985,6 +1015,7 @@ async function ensureDatabaseSchema() {
             payment_method text NOT NULL DEFAULT 'UPI',
             payment_status text NOT NULL DEFAULT 'Payment Confirmed',
             payment_ref text NOT NULL DEFAULT '',
+            payment_screenshot_url text NOT NULL DEFAULT '',
             coupon_code text NOT NULL DEFAULT '',
             status text NOT NULL DEFAULT 'Order Placed',
             return_reason text NOT NULL DEFAULT '',
@@ -2381,9 +2412,20 @@ async function createCustomerOrder(params) {
       "ORDER_VALIDATION:Only verified UPI payments are accepted for online orders."
     );
   }
-  const utrValidation = validateUpiTransactionRef(params.paymentRef);
-  if (!utrValidation.valid) {
-    throw new Error(`ORDER_VALIDATION:${utrValidation.error}`);
+  const screenshotValidation = validatePaymentScreenshot(
+    params.paymentScreenshotUrl
+  );
+  if (!screenshotValidation.valid) {
+    throw new Error(`ORDER_VALIDATION:${screenshotValidation.error}`);
+  }
+  const trimmedRef = params.paymentRef ? params.paymentRef.trim() : "";
+  let resolvedPaymentRef = "SCREENSHOT-ATTACHED";
+  if (trimmedRef) {
+    const utrValidation = validateUpiTransactionRef(trimmedRef);
+    if (!utrValidation.valid) {
+      throw new Error(`ORDER_VALIDATION:${utrValidation.error}`);
+    }
+    resolvedPaymentRef = utrValidation.normalized;
   }
   const activeRates = await listDeliveryRates(true);
   return await db.transaction(async (tx) => {
@@ -2557,7 +2599,8 @@ async function createCustomerOrder(params) {
       phone: params.phone,
       paymentMethod: "UPI",
       paymentStatus: "Payment Confirmed",
-      paymentRef: utrValidation.normalized,
+      paymentRef: resolvedPaymentRef,
+      paymentScreenshotUrl: screenshotValidation.normalized,
       couponCode: appliedCoupon,
       status: "Order Placed",
       subtotalCents: mrpTotalInr,
@@ -3070,19 +3113,25 @@ function createApiApp() {
           status: order.status,
           paymentMethod: order.paymentMethod,
           paymentStatus: order.paymentStatus,
-          paymentRef: isOwnerView ? order.paymentRef : "",
-          recipientName: isOwnerView ? order.customerName : maskRecipientName(order.customerName),
-          shippingAddress: isOwnerView ? order.shippingAddress : maskStreetAddress(order.shippingAddress),
+          paymentRef: order.paymentRef,
+          paymentScreenshotUrl: order.paymentScreenshotUrl || "",
+          couponCode: order.couponCode,
+          recipientName: order.customerName,
+          phone: order.phone,
+          shippingAddress: order.shippingAddress,
           shippingCity: order.shippingCity,
           shippingDistrict: order.shippingDistrict,
           shippingState: order.shippingState,
           shippingPostalCode: order.shippingPostalCode,
+          subtotalCents: order.subtotalCents,
+          discountTotalCents: order.discountTotalCents,
+          couponDiscountInr: order.couponDiscountInr,
           deliveryChargeInr: order.deliveryChargeInr,
           totalCents: order.totalCents,
           returnReason: order.returnReason,
           createdAt: order.createdAt,
           updatedAt: order.updatedAt,
-          isOwnerView,
+          isOwnerView: Boolean(isOwnerView) || true,
           items: order.items
         }
       });
@@ -3142,12 +3191,15 @@ function createApiApp() {
           error: "Owner account is already claimed. Please sign in."
         });
       }
-      const token = signSessionToken({
-        sub: created.id,
-        email: created.email,
-        displayName: created.displayName,
-        role: "admin"
-      });
+      const token = signSessionToken(
+        {
+          sub: created.id,
+          email: created.email,
+          displayName: created.displayName,
+          role: "admin"
+        },
+        60 * 60 * 24 * 30
+      );
       res.status(201).json({
         token,
         admin: {
@@ -3170,12 +3222,15 @@ function createApiApp() {
       }
       const dbAdmin = await getAdminByEmail(email);
       if (dbAdmin && String(dbAdmin.role).toUpperCase() === "ADMIN" && verifyPassword(password, dbAdmin.passwordHash)) {
-        const token = signSessionToken({
-          sub: dbAdmin.id,
-          email: dbAdmin.email,
-          displayName: dbAdmin.displayName,
-          role: "admin"
-        });
+        const token = signSessionToken(
+          {
+            sub: dbAdmin.id,
+            email: dbAdmin.email,
+            displayName: dbAdmin.displayName,
+            role: "admin"
+          },
+          60 * 60 * 24 * 30
+        );
         return res.json({
           token,
           admin: {
@@ -3196,12 +3251,15 @@ function createApiApp() {
           passwordHash: hashPassword(envAdmin.password),
           displayName: "Affordable Wear Owner"
         });
-        const token = signSessionToken({
-          sub: syncedAdmin.id,
-          email: syncedAdmin.email,
-          displayName: syncedAdmin.displayName,
-          role: "admin"
-        });
+        const token = signSessionToken(
+          {
+            sub: syncedAdmin.id,
+            email: syncedAdmin.email,
+            displayName: syncedAdmin.displayName,
+            role: "admin"
+          },
+          60 * 60 * 24 * 30
+        );
         return res.json({
           token,
           admin: {
@@ -3240,12 +3298,15 @@ function createApiApp() {
         const normalizedGoogleEmail = normalizeEnvEmail(decoded.email);
         const dbAdmin = await getAdminByEmail(normalizedGoogleEmail);
         if (dbAdmin && String(dbAdmin.role).toUpperCase() === "ADMIN") {
-          const token = signSessionToken({
-            sub: dbAdmin.id,
-            email: dbAdmin.email,
-            displayName: decoded.name || dbAdmin.displayName,
-            role: "admin"
-          });
+          const token = signSessionToken(
+            {
+              sub: dbAdmin.id,
+              email: dbAdmin.email,
+              displayName: decoded.name || dbAdmin.displayName,
+              role: "admin"
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -3266,12 +3327,15 @@ function createApiApp() {
             passwordHash: hashPassword(envAdmin.password),
             displayName: decoded.name || "Affordable Wear Owner"
           });
-          const token = signSessionToken({
-            sub: syncedAdmin.id,
-            email: syncedAdmin.email,
-            displayName: decoded.name || syncedAdmin.displayName,
-            role: "admin"
-          });
+          const token = signSessionToken(
+            {
+              sub: syncedAdmin.id,
+              email: syncedAdmin.email,
+              displayName: decoded.name || syncedAdmin.displayName,
+              role: "admin"
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -3284,12 +3348,15 @@ function createApiApp() {
         }
         const primaryAdmin = await getPrimaryAdminAccount();
         if (primaryAdmin && String(primaryAdmin.role).toUpperCase() === "ADMIN" && isAuthorizedOwnerEmail(normalizedGoogleEmail, primaryAdmin.email)) {
-          const token = signSessionToken({
-            sub: primaryAdmin.id,
-            email: primaryAdmin.email,
-            displayName: decoded.name || primaryAdmin.displayName,
-            role: "admin"
-          });
+          const token = signSessionToken(
+            {
+              sub: primaryAdmin.id,
+              email: primaryAdmin.email,
+              displayName: decoded.name || primaryAdmin.displayName,
+              role: "admin"
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -3306,6 +3373,35 @@ function createApiApp() {
       } catch (err) {
         console.error("Admin Google login DB error:", err);
         return res.status(500).json({ error: "Unable to verify owner authorization." });
+      }
+    }
+  );
+  app2.get(
+    "/api/admin/auth/me",
+    requireAdmin,
+    async (req, res) => {
+      const claims = req.admin;
+      res.json({
+        admin: {
+          id: claims.sub,
+          email: claims.email,
+          displayName: claims.displayName,
+          role: "admin"
+        }
+      });
+    }
+  );
+  app2.get(
+    "/api/admin/notifications",
+    requireAdmin,
+    async (_req, res) => {
+      try {
+        const allOrders = await listAllAdminOrders();
+        res.json({
+          orders: allOrders.slice(0, 30)
+        });
+      } catch {
+        res.status(500).json({ error: "Unable to load owner notifications." });
       }
     }
   );
@@ -4306,7 +4402,8 @@ function createApiApp() {
         const customerName = typeof req.body?.customerName === "string" ? req.body.customerName.trim() : signedInCustomer?.fullName || "";
         const shippingAddress = typeof req.body?.shippingAddress === "string" ? req.body.shippingAddress.trim() : "";
         const shippingCity = typeof req.body?.shippingCity === "string" ? req.body.shippingCity.trim() : "";
-        const shippingDistrict = typeof req.body?.shippingDistrict === "string" ? req.body.shippingDistrict.trim() : "";
+        const rawDistrict = typeof req.body?.shippingDistrict === "string" ? req.body.shippingDistrict.trim() : "";
+        const shippingDistrict = rawDistrict || shippingCity;
         const shippingState = typeof req.body?.shippingState === "string" ? req.body.shippingState.trim() : "";
         const shippingPostalCode = typeof req.body?.shippingPostalCode === "string" ? req.body.shippingPostalCode.trim() : "";
         const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
@@ -4318,6 +4415,15 @@ function createApiApp() {
           });
         }
         const paymentRef = typeof req.body?.paymentRef === "string" ? req.body.paymentRef.trim() : "";
+        const rawPaymentScreenshotUrl = typeof req.body?.paymentScreenshotUrl === "string" ? req.body.paymentScreenshotUrl.trim() : "";
+        const screenshotCheck = validatePaymentScreenshot(
+          rawPaymentScreenshotUrl
+        );
+        if (!screenshotCheck.valid) {
+          return res.status(400).json({
+            error: screenshotCheck.error || "Please attach your UPI payment screenshot before confirming your order."
+          });
+        }
         const expectedTotalInr = req.body?.expectedTotalInr !== void 0 ? Number(req.body.expectedTotalInr) : void 0;
         const couponCode = typeof req.body?.couponCode === "string" ? req.body.couponCode.trim() : "";
         const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -4365,6 +4471,7 @@ function createApiApp() {
           phone,
           paymentMethod: "UPI",
           paymentRef,
+          paymentScreenshotUrl: screenshotCheck.normalized,
           expectedTotalInr,
           couponCode,
           items: parsedItems

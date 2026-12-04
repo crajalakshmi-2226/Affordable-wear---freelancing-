@@ -1,33 +1,45 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
+  Bell,
+  CheckCheck,
   CheckCircle2,
   FolderTree,
   Image,
   Layers,
   LayoutDashboard,
   LogOut,
+  MapPin,
+  Maximize2,
+  MessageCircle,
   Package,
   PackagePlus,
   Percent,
+  Phone,
   Plus,
   QrCode,
   Receipt,
+  RefreshCw,
+  Search,
   ShoppingBag,
   Store,
   Tag,
   Trash2,
   Truck,
   Upload,
+  User,
   Users,
   Warehouse,
+  X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { mediaUrl } from '../lib/api';
 import {
   computeDiscountPercent,
+  computeUnreadOrderIds,
   formatInr,
   INDIAN_STATES,
   OFFICIAL_LOGO_URL,
@@ -67,6 +79,7 @@ type AdminSection =
   | 'combos'
   | 'coupons'
   | 'orders'
+  | 'order-detail'
   | 'customers'
   | 'inventory'
   | 'delivery'
@@ -74,6 +87,34 @@ type AdminSection =
   | 'banners'
   | 'store-info'
   | 'reports-pos';
+
+const ADMIN_READ_ORDERS_KEY = 'aw_admin_read_order_ids_v1';
+
+function readAcknowledgedOrderIds(): number[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(ADMIN_READ_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is number => Number.isInteger(id) && id > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAcknowledgedOrderIds(ids: number[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      ADMIN_READ_ORDERS_KEY,
+      JSON.stringify(Array.from(new Set(ids)).slice(-500))
+    );
+  } catch {
+    // Ignore storage failure
+  }
+}
 
 const AVAILABLE_SIZES = [
   'XS',
@@ -208,10 +249,23 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
   const [couponMinInr, setCouponMinInr] = useState('799');
   const [couponDesc, setCouponDesc] = useState('');
 
-  // Orders filter
+  // Orders filter & dedicated order detail + notifications
   const [orderChannelFilter, setOrderChannelFilter] = useState<
     'ALL' | 'ONLINE' | 'OFFLINE'
   >('ALL');
+  const [orderSearchQuery, setOrderSearchQuery] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [proofZoomOrder, setProofZoomOrder] = useState<OrderRecord | null>(null);
+  const [acknowledgedOrderIds, setAcknowledgedOrderIds] = useState<number[]>(
+    () => readAcknowledgedOrderIds()
+  );
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [dismissedBannerOrderId, setDismissedBannerOrderId] = useState<
+    number | null
+  >(null);
+  const notificationDropdownRef = useRef<HTMLDivElement | null>(null);
+  const highestKnownOrderIdRef = useRef<number>(0);
 
   // Inventory quick-edit map
   const [stockDrafts, setStockDrafts] = useState<Record<number, string>>({});
@@ -246,6 +300,25 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
     setTimeout(() => setToast(null), 3200);
   };
 
+  const acknowledgeOrders = useCallback((idsToAck: number[]) => {
+    if (idsToAck.length === 0) return;
+    setAcknowledgedOrderIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...idsToAck]));
+      writeAcknowledgedOrderIds(merged);
+      return merged;
+    });
+  }, []);
+
+  const openDedicatedOrderDetail = useCallback(
+    (order: OrderRecord) => {
+      setSelectedOrderId(order.id);
+      setSection('order-detail');
+      setNotificationsOpen(false);
+      acknowledgeOrders([order.id]);
+    },
+    [acknowledgeOrders]
+  );
+
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -261,7 +334,12 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
       setCombos(data.combos || []);
       setDeliveryRates(data.deliveryRates || []);
       setBanners(data.banners || []);
-      setOrders(data.orders || []);
+      const fetchedOrders: OrderRecord[] = data.orders || [];
+      setOrders(fetchedOrders);
+      const maxId = fetchedOrders.reduce((m, o) => Math.max(m, o.id), 0);
+      if (maxId > highestKnownOrderIdRef.current) {
+        highestKnownOrderIdRef.current = maxId;
+      }
       setCoupons(data.coupons || []);
       setCustomers(data.customers || []);
       setSettings(data.settings || null);
@@ -285,6 +363,63 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
     }
     void loadWorkspace();
   }, [admin, navigate, loadWorkspace]);
+
+  // Live poll for incoming customer order notifications every 8 seconds
+  useEffect(() => {
+    if (!admin) return;
+    const poll = async () => {
+      try {
+        const res = await adminFetch('/api/admin/notifications');
+        if (!res.ok) return;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return;
+        const data = await res.json();
+        const latestOrders: OrderRecord[] = Array.isArray(data.orders)
+          ? data.orders
+          : [];
+        if (latestOrders.length === 0) return;
+
+        const maxIncoming = latestOrders.reduce((m, o) => Math.max(m, o.id), 0);
+        if (
+          highestKnownOrderIdRef.current > 0 &&
+          maxIncoming > highestKnownOrderIdRef.current
+        ) {
+          setDismissedBannerOrderId(null);
+        }
+        highestKnownOrderIdRef.current = Math.max(
+          highestKnownOrderIdRef.current,
+          maxIncoming
+        );
+
+        setOrders((prev) => {
+          const incomingById = new Map(latestOrders.map((o) => [o.id, o]));
+          const preservedOlder = prev.filter((o) => !incomingById.has(o.id));
+          return [...latestOrders, ...preservedOlder];
+        });
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, 8000);
+    return () => window.clearInterval(intervalId);
+  }, [admin, adminFetch]);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        notificationDropdownRef.current &&
+        !notificationDropdownRef.current.contains(e.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [notificationsOpen]);
 
   const genderCategories = categories.filter(
     (c) => c.gender === pGender || c.gender === 'UNISEX'
@@ -748,13 +883,44 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
     if (!q) return true;
     return `${p.name} ${p.sku} ${p.category}`.toLowerCase().includes(q);
   });
-  const filteredOrders = orders.filter((o) =>
-    orderChannelFilter === 'ALL' ? true : o.channel === orderChannelFilter
+  const filteredOrders = orders.filter((o) => {
+    if (orderChannelFilter !== 'ALL' && o.channel !== orderChannelFilter) {
+      return false;
+    }
+    if (orderStatusFilter !== 'ALL' && o.status !== orderStatusFilter) {
+      return false;
+    }
+    const q = orderSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const itemNames = o.items.map((it) => it.productName).join(' ');
+    const hay = `${o.orderNumber} ${o.customerName} ${o.phone} ${o.customerEmail} ${o.shippingAddress} ${o.shippingCity} ${o.shippingDistrict} ${o.shippingState} ${o.shippingPostalCode} ${o.paymentRef} ${itemNames}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const onlineOrders = useMemo(
+    () => orders.filter((o) => o.channel === 'ONLINE'),
+    [orders]
+  );
+  const unreadOrderIds = useMemo(
+    () => computeUnreadOrderIds(onlineOrders, acknowledgedOrderIds),
+    [onlineOrders, acknowledgedOrderIds]
+  );
+  const unreadOrderIdSet = useMemo(
+    () => new Set(unreadOrderIds),
+    [unreadOrderIds]
+  );
+  const newestUnreadOrder = useMemo(
+    () => onlineOrders.find((o) => unreadOrderIdSet.has(o.id)) || null,
+    [onlineOrders, unreadOrderIdSet]
+  );
+  const selectedOrderDetail = useMemo(
+    () => orders.find((o) => o.id === selectedOrderId) || null,
+    [orders, selectedOrderId]
   );
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-      {/* Top Admin Header with Official Logo */}
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5">
+      {/* Top Admin Header with Notification Bell & Sign Out (Customer storefront stays locked until Sign Out) */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b-2 border-zinc-950">
         <div className="flex items-center gap-3.5">
           <img
@@ -770,19 +936,135 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
               Admin Dashboard
             </h1>
             <p className="text-xs text-zinc-500">
-              Signed in as {admin.displayName} ({admin.email})
+              Signed in as {admin.displayName} ({admin.email}) · Owner session active
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="px-4 h-10 border border-zinc-300 text-xs font-semibold uppercase hover:border-red-700 cursor-pointer"
-          >
-            View Live Store
-          </button>
+        <div className="flex items-center gap-2.5">
+          {/* Top Notification Bell for New Customer Orders */}
+          <div className="relative" ref={notificationDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen((prev) => !prev)}
+              aria-label="Order notifications"
+              data-testid="owner-notifications-bell"
+              className="relative inline-flex items-center gap-2 px-3.5 h-10 bg-white border-2 border-zinc-950 text-xs font-bold uppercase tracking-wider hover:border-red-700 cursor-pointer"
+            >
+              <Bell className="w-4 h-4 text-red-700" />
+              <span className="hidden sm:inline">Notifications</span>
+              {unreadOrderIds.length > 0 && (
+                <span
+                  data-testid="owner-notifications-badge"
+                  className="px-1.5 py-0.5 bg-red-700 text-white font-mono text-[10px] font-bold leading-none"
+                >
+                  {unreadOrderIds.length}
+                </span>
+              )}
+            </button>
+
+            {notificationsOpen && (
+              <div
+                data-testid="owner-notifications-dropdown"
+                className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[calc(100vw-2rem)] max-w-sm sm:w-96 bg-white border-2 border-zinc-950 shadow-2xl z-50"
+              >
+                <div className="px-4 py-3 bg-zinc-950 text-white flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-red-400" />
+                    Order Alerts ({unreadOrderIds.length} Unread)
+                  </span>
+                  {unreadOrderIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => acknowledgeOrders(unreadOrderIds)}
+                      className="inline-flex items-center gap-1 text-[10px] uppercase font-bold text-emerald-300 hover:text-white cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" /> Mark all read
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-96 overflow-y-auto divide-y divide-zinc-200">
+                  {onlineOrders.length === 0 ? (
+                    <p className="p-5 text-xs text-zinc-500 text-center">
+                      No customer orders yet.
+                    </p>
+                  ) : (
+                    onlineOrders.slice(0, 15).map((ord) => {
+                      const isUnread = unreadOrderIdSet.has(ord.id);
+                      return (
+                        <button
+                          key={`notif-${ord.id}`}
+                          type="button"
+                          onClick={() => openDedicatedOrderDetail(ord)}
+                          className={`w-full text-left p-3.5 hover:bg-zinc-50 transition-colors flex items-start justify-between gap-3 cursor-pointer ${
+                            isUnread ? 'bg-red-50/60' : 'bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-1 text-xs">
+                            <div className="flex items-center gap-2">
+                              {isUnread && (
+                                <span className="w-2 h-2 rounded-full bg-red-700 shrink-0" />
+                              )}
+                              <span className="font-mono font-bold text-zinc-950">
+                                {ord.orderNumber}
+                              </span>
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-zinc-700">
+                                {ord.status}
+                              </span>
+                            </div>
+                            <p className="font-semibold text-zinc-900 truncate">
+                              {ord.customerName} · {ord.phone}
+                            </p>
+                            <p className="text-[11px] text-zinc-600 truncate">
+                              {ord.shippingCity}, {ord.shippingState} ·{' '}
+                              {ord.items.length} item(s)
+                              {ord.paymentScreenshotUrl ? ' · Proof ✓' : ''}
+                            </p>
+                            <p className="text-[10px] text-zinc-400">
+                              {new Date(ord.createdAt).toLocaleString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
+                          </div>
+                          <span className="font-bold text-red-700 tabular-nums text-xs shrink-0">
+                            {formatInr(ord.totalCents)}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="px-4 py-2.5 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      setSection('orders');
+                    }}
+                    className="font-bold uppercase text-red-700 underline cursor-pointer"
+                  >
+                    Open Full Orders Page →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      void loadWorkspace();
+                    }}
+                    className="text-zinc-600 hover:text-zinc-950 font-semibold cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -796,17 +1078,64 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
         </div>
       </div>
 
+      {/* Live Top Order Alert Bar when Unread Customer Orders Exist */}
+      {newestUnreadOrder &&
+        dismissedBannerOrderId !== newestUnreadOrder.id && (
+          <div
+            data-testid="owner-top-order-alert"
+            className="bg-zinc-950 text-white border-l-4 border-red-600 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-4 h-4 text-red-400 shrink-0 animate-pulse" />
+              <div className="min-w-0">
+                <span className="font-bold uppercase tracking-wider text-red-400 mr-2">
+                  New Customer Order:
+                </span>
+                <strong className="font-mono">{newestUnreadOrder.orderNumber}</strong>{' '}
+                from <strong>{newestUnreadOrder.customerName}</strong> ({newestUnreadOrder.phone}) ·{' '}
+                <strong className="text-emerald-400 tabular-nums">
+                  {formatInr(newestUnreadOrder.totalCents)}
+                </strong>{' '}
+                · {newestUnreadOrder.shippingCity}, {newestUnreadOrder.shippingState}
+                {newestUnreadOrder.paymentScreenshotUrl
+                  ? ' · Payment Screenshot Attached ✓'
+                  : ''}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openDedicatedOrderDetail(newestUnreadOrder)}
+                className="px-3 py-1.5 bg-red-700 text-white font-bold uppercase tracking-wider hover:bg-red-600 cursor-pointer"
+              >
+                View Full Details →
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedBannerOrderId(newestUnreadOrder.id)}
+                className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Dismiss top notification banner"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Mobile Scrollable Nav */}
       <div className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2">
         {NAV_SECTIONS.map((item) => {
           const Icon = item.icon;
+          const isActive =
+            section === item.id ||
+            (section === 'order-detail' && item.id === 'orders');
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase border cursor-pointer whitespace-nowrap ${
-                section === item.id
+                isActive
                   ? 'bg-red-700 text-white border-red-700'
                   : 'bg-white text-zinc-800 border-zinc-300'
               }`}
@@ -820,10 +1149,12 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Desktop 15-Section Sidebar */}
-        <aside className="hidden lg:block lg:col-span-3 bg-white border border-zinc-200 p-2 space-y-1 sticky top-28">
+        <aside className="hidden lg:block lg:col-span-3 bg-white border border-zinc-200 p-2 space-y-1 sticky top-6">
           {NAV_SECTIONS.map((item, idx) => {
             const Icon = item.icon;
-            const active = section === item.id;
+            const active =
+              section === item.id ||
+              (section === 'order-detail' && item.id === 'orders');
             return (
               <button
                 key={item.id}
@@ -928,9 +1259,10 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     {(
                       [
+                        { id: 'orders', label: `View Customer Orders (${orders.length})` },
                         { id: 'add-product', label: '+ Add New Product' },
                         { id: 'combos', label: 'Manage Combo Offers' },
                         { id: 'delivery', label: 'State Delivery Rates' },
@@ -946,6 +1278,89 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                         {q.label} →
                       </button>
                     ))}
+                  </div>
+
+                  {/* Direct Recent Customer Orders Feed on Owner Overview */}
+                  <div className="p-5 bg-white border border-zinc-200 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-100">
+                      <h2 className="font-display text-base font-bold uppercase text-zinc-950 flex items-center gap-2">
+                        <ShoppingBag className="w-4 h-4 text-red-700" /> Recent Customer Orders ({orders.length})
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setSection('orders')}
+                        className="text-xs font-bold uppercase text-red-700 underline underline-offset-4 cursor-pointer"
+                      >
+                        Manage All Detailed Orders →
+                      </button>
+                    </div>
+
+                    {orders.length === 0 ? (
+                      <p className="text-xs text-zinc-500">
+                        No customer orders placed yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-zinc-200">
+                        {orders.slice(0, 5).map((ord) => (
+                          <div
+                            key={`overview-ord-${ord.id}`}
+                            className="py-3 first:pt-0 last:pb-0 space-y-1.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-zinc-950">
+                                  {ord.orderNumber}
+                                </span>
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-zinc-700">
+                                  {ord.status}
+                                </span>
+                                <span className="font-semibold text-zinc-900">
+                                  {ord.customerName}
+                                </span>
+                                <span className="font-mono text-zinc-600">
+                                  {ord.phone}
+                                </span>
+                                {ord.paymentScreenshotUrl && (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                                    Screenshot ✓
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                <span className="font-bold text-red-700 tabular-nums">
+                                  {formatInr(ord.totalCents)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => openDedicatedOrderDetail(ord)}
+                                  className="px-2.5 py-1 bg-zinc-950 text-white text-[10px] font-bold uppercase hover:bg-red-700 cursor-pointer"
+                                >
+                                  Open Details →
+                                </button>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-zinc-600">
+                              Address: {ord.shippingAddress}, {ord.shippingCity}
+                              {ord.shippingDistrict ? `, ${ord.shippingDistrict}` : ''},{' '}
+                              {ord.shippingState} - {ord.shippingPostalCode} ·{' '}
+                              <span className="font-mono">
+                                {ord.paymentMethod}
+                                {ord.paymentRef ? ` (${ord.paymentRef})` : ''}
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-zinc-700">
+                              Items:{' '}
+                              {ord.items
+                                .map(
+                                  (it) =>
+                                    `${it.productName} (${it.selectedSize}/${it.selectedColor} × ${it.quantity})`
+                                )
+                                .join(', ')}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-5 bg-white border border-zinc-200 space-y-3">
@@ -2026,57 +2441,119 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
               {/* 8. ORDERS */}
               {section === 'orders' && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-zinc-200 p-4">
-                    <h2 className="font-display text-lg font-bold text-zinc-950">
-                      Customer Orders &amp; Store Bills ({filteredOrders.length})
-                    </h2>
-                    <div className="flex gap-1.5 text-xs">
-                      {(['ALL', 'ONLINE', 'OFFLINE'] as const).map((ch) => (
+                  <div className="bg-white border border-zinc-200 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2 className="font-display text-lg font-bold text-zinc-950">
+                        Customer Orders &amp; Store Bills ({filteredOrders.length})
+                      </h2>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
                         <button
-                          key={ch}
                           type="button"
-                          onClick={() => setOrderChannelFilter(ch)}
-                          className={`px-3 py-1.5 font-bold uppercase border cursor-pointer ${
-                            orderChannelFilter === ch
-                              ? 'bg-red-700 text-white border-red-700'
-                              : 'border-zinc-300 text-zinc-800'
-                          }`}
+                          onClick={() => void loadWorkspace()}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 border border-zinc-300 text-zinc-800 font-semibold hover:border-red-700 cursor-pointer"
                         >
-                          {ch}
+                          <RefreshCw className="w-3.5 h-3.5" /> Refresh
                         </button>
-                      ))}
+                        {(['ALL', 'ONLINE', 'OFFLINE'] as const).map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            onClick={() => setOrderChannelFilter(ch)}
+                            className={`px-3 py-1.5 font-bold uppercase border cursor-pointer ${
+                              orderChannelFilter === ch
+                                ? 'bg-red-700 text-white border-red-700'
+                                : 'border-zinc-300 text-zinc-800'
+                            }`}
+                          >
+                            {ch}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="sm:col-span-2 relative">
+                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={orderSearchQuery}
+                          onChange={(e) => setOrderSearchQuery(e.target.value)}
+                          placeholder="Search by Order ID, Customer Name, Phone, Address, UTR, or Product..."
+                          className="w-full h-9 pl-9 pr-3 text-xs border border-zinc-300 focus:outline-none focus:border-red-700"
+                        />
+                      </div>
+                      <select
+                        value={orderStatusFilter}
+                        onChange={(e) => setOrderStatusFilter(e.target.value)}
+                        aria-label="Filter orders by status"
+                        className="h-9 px-2.5 text-xs border border-zinc-300 bg-white font-semibold"
+                      >
+                        <option value="ALL">All Order Statuses</option>
+                        {PRIMARY_ORDER_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
                   {filteredOrders.length === 0 ? (
                     <div className="p-10 bg-white border border-zinc-200 text-center text-sm text-zinc-500">
-                      No orders in this filter yet.
+                      No orders matched this filter.
                     </div>
                   ) : (
                     filteredOrders.map((order) => (
                       <div
                         key={order.id}
-                        className="p-5 bg-white border border-zinc-200 space-y-3"
+                        className="p-5 bg-white border-2 border-zinc-200 hover:border-zinc-400 transition-colors space-y-4"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
-                          <div>
-                            <span className="font-mono text-sm font-bold text-zinc-950">
-                              {order.orderNumber}
-                            </span>
-                            <span className="ml-2 text-[11px] uppercase font-bold px-2 py-0.5 bg-zinc-100 text-zinc-800">
-                              {order.channel}
-                            </span>
-                            <span className="ml-3 text-xs text-zinc-700">
-                              {order.customerName} · {order.phone}
-                            </span>
+                        {/* Order Title Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200">
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-base font-bold text-zinc-950">
+                                {order.orderNumber}
+                              </span>
+                              <span
+                                className={`text-[10px] uppercase font-bold px-2 py-0.5 ${
+                                  order.channel === 'ONLINE'
+                                    ? 'bg-zinc-950 text-white'
+                                    : 'bg-zinc-100 text-zinc-800 border border-zinc-300'
+                                }`}
+                              >
+                                {order.channel === 'ONLINE'
+                                  ? 'Online Order'
+                                  : 'Tenkasi Store POS'}
+                              </span>
+                              <span className="text-[10px] uppercase font-bold px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                {order.paymentMethod} · {order.paymentStatus}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-500">
+                              Ordered on{' '}
+                              {new Date(order.createdAt).toLocaleString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
                           </div>
 
                           <div className="flex items-center gap-3">
-                            <span className="font-bold text-sm tabular-nums text-red-700">
-                              {formatInr(order.totalCents)}
-                            </span>
+                            <div className="text-right">
+                              <span className="block text-[10px] uppercase text-zinc-500 font-semibold">
+                                Total Paid
+                              </span>
+                              <span className="font-bold text-base tabular-nums text-red-700">
+                                {formatInr(order.totalCents)}
+                              </span>
+                            </div>
                             <select
                               value={order.status}
+                              aria-label={`Order status for ${order.orderNumber}`}
                               onChange={(e) =>
                                 void handleOrderStatusChange(
                                   order.id,
@@ -2097,19 +2574,105 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                           </div>
                         </div>
 
-                        <div className="text-[11px] text-zinc-500 flex flex-wrap gap-3 font-mono">
-                          <span>
-                            Payment: {order.paymentMethod} ({order.paymentStatus})
-                          </span>
-                          {order.paymentRef && <span>UTR: {order.paymentRef}</span>}
-                          <span>
-                            Destination: {order.shippingAddress}, {order.shippingCity}
-                            {order.shippingDistrict
-                              ? `, ${order.shippingDistrict}`
-                              : ''}
-                            {order.shippingState ? `, ${order.shippingState}` : ''}{' '}
-                            - {order.shippingPostalCode}
-                          </span>
+                        {/* Detailed 3-Column Customer, Address, and Payment Breakdown */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                          {/* 1. Customer Details */}
+                          <div className="p-3.5 bg-zinc-50 border border-zinc-200 space-y-1.5">
+                            <p className="font-bold uppercase tracking-wider text-zinc-950 text-[11px] flex items-center gap-1.5 pb-1 border-b border-zinc-200">
+                              <User className="w-3.5 h-3.5 text-red-700" />{' '}
+                              Customer Details
+                            </p>
+                            <p>
+                              <span className="text-zinc-500">Full Name:</span>{' '}
+                              <strong className="text-zinc-950">
+                                {order.customerName}
+                              </strong>
+                            </p>
+                            <p className="flex items-center gap-1.5">
+                              <span className="text-zinc-500">Mobile:</span>{' '}
+                              <a
+                                href={`tel:${order.phone.replace(/\s+/g, '')}`}
+                                className="inline-flex items-center gap-1 font-mono font-bold text-red-700 hover:underline"
+                              >
+                                <Phone className="w-3 h-3" /> {order.phone}
+                              </a>
+                            </p>
+                            <p className="text-[11px] text-zinc-600 truncate">
+                              Checkout:{' '}
+                              {order.customerEmail === 'guest@affordablewear.in'
+                                ? 'Guest Checkout (Direct)'
+                                : order.customerEmail}
+                            </p>
+                          </div>
+
+                          {/* 2. Delivery Address */}
+                          <div className="p-3.5 bg-zinc-50 border border-zinc-200 space-y-1.5">
+                            <p className="font-bold uppercase tracking-wider text-zinc-950 text-[11px] flex items-center gap-1.5 pb-1 border-b border-zinc-200">
+                              <MapPin className="w-3.5 h-3.5 text-red-700" />{' '}
+                              Delivery Address
+                            </p>
+                            <p className="font-medium text-zinc-900 leading-snug">
+                              {order.shippingAddress}
+                            </p>
+                            <p className="text-zinc-700">
+                              City: <strong>{order.shippingCity}</strong>
+                              {order.shippingDistrict
+                                ? ` · Dist: ${order.shippingDistrict}`
+                                : ''}
+                            </p>
+                            <p className="text-zinc-700">
+                              State: <strong>{order.shippingState}</strong> · PIN:{' '}
+                              <span className="font-mono font-bold text-zinc-950">
+                                {order.shippingPostalCode}
+                              </span>
+                            </p>
+                          </div>
+
+                          {/* 3. Payment & Billing Breakdown */}
+                          <div className="p-3.5 bg-zinc-50 border border-zinc-200 space-y-1 tabular-nums">
+                            <p className="font-bold uppercase tracking-wider text-zinc-950 text-[11px] flex items-center gap-1.5 pb-1 border-b border-zinc-200">
+                              <Receipt className="w-3.5 h-3.5 text-red-700" />{' '}
+                              Payment &amp; Billing
+                            </p>
+                            {order.paymentRef && (
+                              <div className="flex justify-between gap-2">
+                                <span className="text-zinc-500">UPI UTR / Ref</span>
+                                <span className="font-mono font-bold text-zinc-950">
+                                  {order.paymentRef}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">Items MRP</span>
+                              <span>{formatInr(order.subtotalCents)}</span>
+                            </div>
+                            {order.discountTotalCents > 0 && (
+                              <div className="flex justify-between text-emerald-700">
+                                <span>Offer Savings</span>
+                                <span>-{formatInr(order.discountTotalCents)}</span>
+                              </div>
+                            )}
+                            {order.couponDiscountInr > 0 && (
+                              <div className="flex justify-between text-emerald-700">
+                                <span>
+                                  Coupon {order.couponCode ? `(${order.couponCode})` : ''}
+                                </span>
+                                <span>-{formatInr(order.couponDiscountInr)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">
+                                Delivery ({order.shippingState})
+                              </span>
+                              <span>{formatInr(order.deliveryChargeInr)}</span>
+                            </div>
+                            <div className="flex justify-between font-bold text-zinc-950 pt-1 border-t border-zinc-200">
+                              <span>Payable Total</span>
+                              <span className="text-red-700">
+                                {formatInr(order.totalCents)}
+                              </span>
+                            </div>
+                          </div>
                         </div>
 
                         {order.returnReason && (
@@ -2119,22 +2682,369 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                           </div>
                         )}
 
-                        <div className="text-xs text-zinc-600 space-y-1">
-                          {order.items.map((it) => (
-                            <div key={it.id} className="flex justify-between">
-                              <span>
-                                {it.productName} · {it.selectedSize} /{' '}
-                                {it.selectedColor} × {it.quantity}
+                        {/* Ordered Items Detailed Breakdown */}
+                        <div className="border border-zinc-200 p-3.5 space-y-2.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-800">
+                            Ordered Items ({order.items.length})
+                          </p>
+                          <div className="divide-y divide-zinc-100">
+                            {order.items.map((it) => (
+                              <div
+                                key={it.id}
+                                className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <img
+                                    src={mediaUrl(it.productImageUrl)}
+                                    alt={it.productName}
+                                    className="w-11 h-14 object-cover border border-zinc-200 shrink-0 bg-zinc-50"
+                                  />
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p className="font-semibold text-zinc-950 truncate">
+                                      {it.productName}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-600">
+                                      Size: <strong>{it.selectedSize}</strong> ·
+                                      Colour: <strong>{it.selectedColor}</strong>{' '}
+                                      · Qty: <strong>{it.quantity}</strong> · Unit:{' '}
+                                      <strong>{formatInr(it.unitPriceCents)}</strong>
+                                      {it.discountPercent > 0
+                                        ? ` (${it.discountPercent}% OFF)`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="tabular-nums font-bold text-zinc-950 shrink-0">
+                                  {formatInr(it.lineTotalCents)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Payment Screenshot Proof & Dedicated Page Link */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100">
+                          <div className="flex items-center gap-2.5 text-xs">
+                            {order.paymentScreenshotUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => setProofZoomOrder(order)}
+                                className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold hover:border-emerald-600 cursor-pointer"
+                              >
+                                <img
+                                  src={mediaUrl(order.paymentScreenshotUrl)}
+                                  alt={`Payment proof for ${order.orderNumber}`}
+                                  className="w-7 h-7 object-cover border border-emerald-400"
+                                />
+                                <span>Inspect Payment Screenshot</span>
+                                <Maximize2 className="w-3 h-3" />
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-zinc-500">
+                                {order.channel === 'OFFLINE'
+                                  ? 'In-store POS payment'
+                                  : 'No screenshot attached'}
                               </span>
-                              <span className="tabular-nums font-semibold">
-                                {formatInr(it.lineTotalCents)}
-                              </span>
-                            </div>
-                          ))}
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openDedicatedOrderDetail(order)}
+                            className="px-3.5 py-2 bg-zinc-950 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-red-700 cursor-pointer"
+                          >
+                            Open Full Order Page →
+                          </button>
                         </div>
                       </div>
                     ))
                   )}
+                </div>
+              )}
+
+              {/* 8B. DEDICATED CUSTOMER ORDER DETAIL PAGE */}
+              {section === 'order-detail' && selectedOrderDetail && (
+                <div
+                  data-testid="owner-dedicated-order-page"
+                  className="space-y-5"
+                >
+                  <div className="bg-white border-2 border-zinc-950 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSection('orders')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-zinc-300 text-xs font-bold uppercase hover:border-zinc-950 cursor-pointer whitespace-nowrap w-fit shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" /> Back to Orders
+                      </button>
+                      <div>
+                        <span className="text-[10px] font-mono uppercase text-red-700 font-bold block">
+                          Dedicated Customer Order View
+                        </span>
+                        <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-950 font-mono whitespace-nowrap">
+                          {selectedOrderDetail.orderNumber}
+                        </h2>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <a
+                        href={`tel:${selectedOrderDetail.phone.replace(/\s+/g, '')}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-zinc-300 bg-zinc-50 text-xs font-bold hover:border-red-700"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-red-700" /> Call Customer
+                      </a>
+                      <a
+                        href={`https://wa.me/${selectedOrderDetail.phone.replace(/[^0-9]/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(
+                          `Hello ${selectedOrderDetail.customerName}, your Affordable Wear order ${selectedOrderDetail.orderNumber} (${selectedOrderDetail.status}) update:`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 text-white text-xs font-bold uppercase hover:bg-zinc-950"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                      </a>
+                      <select
+                        value={selectedOrderDetail.status}
+                        aria-label={`Order status for ${selectedOrderDetail.orderNumber}`}
+                        onChange={(e) =>
+                          void handleOrderStatusChange(
+                            selectedOrderDetail.id,
+                            e.target.value as OrderStatus
+                          )
+                        }
+                        className="h-9 px-3 text-xs font-bold border-2 border-zinc-950 bg-white"
+                      >
+                        {PRIMARY_ORDER_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                        {!(PRIMARY_ORDER_STATUSES as readonly string[]).includes(
+                          selectedOrderDetail.status
+                        ) && (
+                          <option value={selectedOrderDetail.status}>
+                            {selectedOrderDetail.status}
+                          </option>
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Customer Info, Delivery Address, and Billing Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div className="bg-white border border-zinc-200 p-5 space-y-2">
+                      <h3 className="font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-1.5 pb-2 border-b border-zinc-100">
+                        <User className="w-4 h-4 text-red-700" /> Customer Information
+                      </h3>
+                      <p>
+                        <span className="text-zinc-500 block text-[11px]">Full Name</span>
+                        <strong className="text-sm text-zinc-950">
+                          {selectedOrderDetail.customerName}
+                        </strong>
+                      </p>
+                      <p>
+                        <span className="text-zinc-500 block text-[11px]">Mobile Number</span>
+                        <strong className="font-mono text-sm text-red-700">
+                          {selectedOrderDetail.phone}
+                        </strong>
+                      </p>
+                      <p>
+                        <span className="text-zinc-500 block text-[11px]">Checkout Mode / Email</span>
+                        <span className="font-medium text-zinc-800">
+                          {selectedOrderDetail.customerEmail === 'guest@affordablewear.in'
+                            ? 'Guest Checkout (No Login)'
+                            : selectedOrderDetail.customerEmail}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-zinc-500 pt-1">
+                        Placed:{' '}
+                        {new Date(selectedOrderDetail.createdAt).toLocaleString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-zinc-200 p-5 space-y-2">
+                      <h3 className="font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-1.5 pb-2 border-b border-zinc-100">
+                        <MapPin className="w-4 h-4 text-red-700" /> Complete Delivery Address
+                      </h3>
+                      <p className="text-sm font-semibold text-zinc-950 leading-snug">
+                        {selectedOrderDetail.shippingAddress}
+                      </p>
+                      <p>
+                        <span className="text-zinc-500">City / Town:</span>{' '}
+                        <strong className="text-zinc-950">
+                          {selectedOrderDetail.shippingCity}
+                        </strong>
+                      </p>
+                      {selectedOrderDetail.shippingDistrict && (
+                        <p>
+                          <span className="text-zinc-500">District:</span>{' '}
+                          <strong className="text-zinc-950">
+                            {selectedOrderDetail.shippingDistrict}
+                          </strong>
+                        </p>
+                      )}
+                      <p>
+                        <span className="text-zinc-500">State &amp; PIN:</span>{' '}
+                        <strong className="text-zinc-950">
+                          {selectedOrderDetail.shippingState} –{' '}
+                          <span className="font-mono">
+                            {selectedOrderDetail.shippingPostalCode}
+                          </span>
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-zinc-200 p-5 space-y-2 tabular-nums">
+                      <h3 className="font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-1.5 pb-2 border-b border-zinc-100">
+                        <Receipt className="w-4 h-4 text-red-700" /> Payment &amp; Billing
+                      </h3>
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">Method / Status</span>
+                        <span className="font-bold text-emerald-700">
+                          {selectedOrderDetail.paymentMethod} · {selectedOrderDetail.paymentStatus}
+                        </span>
+                      </div>
+                      {selectedOrderDetail.paymentRef && (
+                        <div className="flex justify-between">
+                          <span className="text-zinc-500">Reference / UTR</span>
+                          <span className="font-mono font-bold text-zinc-950">
+                            {selectedOrderDetail.paymentRef}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">Items MRP Total</span>
+                        <span>{formatInr(selectedOrderDetail.subtotalCents)}</span>
+                      </div>
+                      {selectedOrderDetail.discountTotalCents > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Product / Combo Savings</span>
+                          <span>-{formatInr(selectedOrderDetail.discountTotalCents)}</span>
+                        </div>
+                      )}
+                      {selectedOrderDetail.couponDiscountInr > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>
+                            Coupon{' '}
+                            {selectedOrderDetail.couponCode
+                              ? `(${selectedOrderDetail.couponCode})`
+                              : ''}
+                          </span>
+                          <span>-{formatInr(selectedOrderDetail.couponDiscountInr)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">
+                          Delivery ({selectedOrderDetail.shippingState})
+                        </span>
+                        <span>{formatInr(selectedOrderDetail.deliveryChargeInr)}</span>
+                      </div>
+                      <div className="flex justify-between text-sm font-bold pt-2 border-t border-zinc-200">
+                        <span>Total Paid</span>
+                        <span className="text-red-700">
+                          {formatInr(selectedOrderDetail.totalCents)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Customer Payment Screenshot Proof Section */}
+                  <div className="bg-white border-2 border-emerald-700 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                        Customer UPI Payment Screenshot Proof
+                      </h3>
+                      {selectedOrderDetail.paymentScreenshotUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setProofZoomOrder(selectedOrderDetail)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-950 text-white text-xs font-bold uppercase hover:bg-red-700 cursor-pointer"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" /> Zoom Fullscreen
+                        </button>
+                      )}
+                    </div>
+                    {selectedOrderDetail.paymentScreenshotUrl ? (
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setProofZoomOrder(selectedOrderDetail)}
+                          className="border-2 border-zinc-200 hover:border-red-700 cursor-zoom-in bg-zinc-50 p-1"
+                        >
+                          <img
+                            src={mediaUrl(selectedOrderDetail.paymentScreenshotUrl)}
+                            alt={`Customer payment screenshot for ${selectedOrderDetail.orderNumber}`}
+                            className="w-48 max-h-64 object-contain"
+                          />
+                        </button>
+                        <div className="text-xs text-zinc-700 space-y-1">
+                          <p className="font-bold text-emerald-800">
+                            Verified UPI Screenshot Attached by Customer ✓
+                          </p>
+                          <p>
+                            Reference:{' '}
+                            <span className="font-mono font-semibold text-zinc-950">
+                              {selectedOrderDetail.paymentRef || 'SCREENSHOT-ATTACHED'}
+                            </span>
+                          </p>
+                          <p className="text-zinc-500">
+                            Click the screenshot thumbnail to inspect full resolution before dispatching.
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-zinc-500">
+                        No uploaded payment screenshot on this order record.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Full Ordered Items Table */}
+                  <div className="bg-white border border-zinc-200 p-5 space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-950 pb-2 border-b border-zinc-100">
+                      Ordered Garments &amp; Items ({selectedOrderDetail.items.length})
+                    </h3>
+                    <div className="divide-y divide-zinc-100">
+                      {selectedOrderDetail.items.map((it) => (
+                        <div
+                          key={it.id}
+                          className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-xs"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={mediaUrl(it.productImageUrl)}
+                              alt={it.productName}
+                              className="w-12 h-14 object-cover border border-zinc-200 shrink-0 bg-zinc-50"
+                            />
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="font-bold text-zinc-950 truncate">
+                                {it.productName}
+                              </p>
+                              <p className="text-zinc-600">
+                                Size: <strong>{it.selectedSize}</strong> · Colour:{' '}
+                                <strong>{it.selectedColor}</strong> · Qty:{' '}
+                                <strong>{it.quantity}</strong> · Unit Price:{' '}
+                                <strong>{formatInr(it.unitPriceCents)}</strong>
+                                {it.discountPercent > 0
+                                  ? ` (${it.discountPercent}% OFF)`
+                                  : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-bold text-sm text-zinc-950 tabular-nums shrink-0">
+                            {formatInr(it.lineTotalCents)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2833,6 +3743,44 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
           )}
         </div>
       </div>
+
+      {/* Fullscreen Payment Screenshot Lightbox Modal */}
+      {proofZoomOrder && proofZoomOrder.paymentScreenshotUrl && (
+        <div
+          onClick={() => setProofZoomOrder(null)}
+          className="fixed inset-0 z-[70] bg-zinc-950/90 flex items-center justify-center p-4 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-red-700 max-w-lg w-full p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200">
+              <div>
+                <p className="text-[10px] font-mono uppercase text-red-700 font-bold">
+                  Customer Payment Proof · {proofZoomOrder.orderNumber}
+                </p>
+                <p className="text-xs font-bold text-zinc-950">
+                  {proofZoomOrder.customerName} ({proofZoomOrder.phone}) ·{' '}
+                  {formatInr(proofZoomOrder.totalCents)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofZoomOrder(null)}
+                className="p-1.5 text-zinc-600 hover:text-red-700 cursor-pointer"
+                aria-label="Close payment screenshot modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={mediaUrl(proofZoomOrder.paymentScreenshotUrl)}
+              alt={`Customer payment screenshot for ${proofZoomOrder.orderNumber}`}
+              className="w-full max-h-[75vh] object-contain border border-zinc-200 bg-zinc-50 mx-auto"
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

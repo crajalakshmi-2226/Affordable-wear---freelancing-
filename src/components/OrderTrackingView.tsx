@@ -14,7 +14,7 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { apiUrl, mediaUrl } from '../lib/api';
+import { describeBackendUnreachable, apiUrl, mediaUrl } from '../lib/api';
 import {
   formatInr,
   getOrderTrackingSummary,
@@ -23,10 +23,29 @@ import {
   ORDER_TRACK_STAGES,
 } from '../lib/commerce';
 import type { AppRoute, OrderRecord, TrackedOrderInfo } from '../types';
+import {
+  RECENT_ORDERS_STORAGE_KEY,
+  type StoredRecentOrderSummary,
+} from './BagDrawer';
 
 interface OrderTrackingViewProps {
   navigate: (route: AppRoute) => void;
   initialOrderId?: string;
+}
+
+function readStoredRecentOrders(): StoredRecentOrderSummary[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is StoredRecentOrderSummary =>
+        Boolean(item) && typeof item.orderNumber === 'string'
+    );
+  } catch {
+    return [];
+  }
 }
 
 export function OrderTrackingView({
@@ -40,7 +59,9 @@ export function OrderTrackingView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trackedOrder, setTrackedOrder] = useState<TrackedOrderInfo | null>(null);
-  const [recentOrders, setRecentOrders] = useState<OrderRecord[]>([]);
+  const [recentOrders, setRecentOrders] = useState<StoredRecentOrderSummary[]>(
+    () => readStoredRecentOrders()
+  );
 
   const lookupOrder = useCallback(
     async (rawCode: string) => {
@@ -56,14 +77,44 @@ export function OrderTrackingView({
       try {
         const url = `/api/orders/track?orderId=${encodeURIComponent(check.normalized)}`;
         const res = customer ? await customerFetch(url) : await fetch(apiUrl(url));
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          setError(describeBackendUnreachable('Order tracking'));
+          setTrackedOrder(null);
+          return;
+        }
         const data = await res.json();
         if (!res.ok) {
           setError(data.error || 'Order not found.');
           setTrackedOrder(null);
           return;
         }
-        setTrackedOrder(data.order);
-        setOrderIdInput(data.order.orderNumber);
+        const fetched: TrackedOrderInfo = data.order;
+        setTrackedOrder(fetched);
+        setOrderIdInput(fetched.orderNumber);
+
+        // Keep browser recent orders status & list synced
+        setRecentOrders((prev) => {
+          const updated: StoredRecentOrderSummary[] = [
+            {
+              orderNumber: fetched.orderNumber,
+              customerName: fetched.recipientName,
+              status: fetched.status,
+              totalCents: fetched.totalCents,
+              createdAt: fetched.createdAt,
+            },
+            ...prev.filter((o) => o.orderNumber !== fetched.orderNumber),
+          ].slice(0, 8);
+          try {
+            localStorage.setItem(
+              RECENT_ORDERS_STORAGE_KEY,
+              JSON.stringify(updated)
+            );
+          } catch {
+            // Ignore storage write error
+          }
+          return updated;
+        });
       } catch {
         setError('Unable to reach order tracking server. Please try again.');
       } finally {
@@ -73,7 +124,7 @@ export function OrderTrackingView({
     [customer, customerFetch]
   );
 
-  // Sync URL query param (?orderId=...) or initialOrderId prop
+  // Sync URL query param (?orderId=...) or initialOrderId prop, or auto-load latest stored order
   useEffect(() => {
     const queryId =
       initialOrderId ||
@@ -82,20 +133,41 @@ export function OrderTrackingView({
     if (queryId.trim()) {
       setOrderIdInput(queryId.trim().toUpperCase());
       void lookupOrder(queryId.trim());
+    } else {
+      const stored = readStoredRecentOrders();
+      setRecentOrders(stored);
+      if (stored[0]?.orderNumber) {
+        setOrderIdInput(stored[0].orderNumber);
+        void lookupOrder(stored[0].orderNumber);
+      }
     }
   }, [initialOrderId, lookupOrder]);
 
-  // If signed in, load customer's recent orders for 1-click tracking
+  // Merge signed-in orders if customer session exists
   useEffect(() => {
-    if (!customer) {
-      setRecentOrders([]);
-      return;
-    }
+    if (!customer) return;
     let active = true;
     customerFetch('/api/customer/orders')
       .then((res) => (res.ok ? res.json() : { orders: [] }))
       .then((data) => {
-        if (active) setRecentOrders(data.orders || []);
+        if (!active) return;
+        const apiOrders: OrderRecord[] = data.orders || [];
+        if (apiOrders.length === 0) return;
+        setRecentOrders((prev) => {
+          const merged = [...prev];
+          for (const ord of apiOrders) {
+            if (!merged.some((m) => m.orderNumber === ord.orderNumber)) {
+              merged.push({
+                orderNumber: ord.orderNumber,
+                customerName: ord.customerName,
+                status: ord.status,
+                totalCents: ord.totalCents,
+                createdAt: ord.createdAt,
+              });
+            }
+          }
+          return merged.slice(0, 8);
+        });
       })
       .catch(() => undefined);
     return () => {
@@ -127,6 +199,11 @@ export function OrderTrackingView({
         'Hello Affordable Wear Tenkasi! I would like to track my order.'
       )}`;
 
+  const hasPricingBreakdown =
+    trackedOrder &&
+    typeof trackedOrder.subtotalCents === 'number' &&
+    trackedOrder.subtotalCents > 0;
+
   return (
     <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* Header Banner */}
@@ -147,7 +224,7 @@ export function OrderTrackingView({
             <p className="text-xs text-zinc-300">
               Enter your Affordable Wear Order ID (e.g.{' '}
               <span className="font-mono text-white">AW-2026-123456</span>) to view
-              live progress and delivery details.
+              complete order details, live progress, and delivery status.
             </p>
           </div>
         </div>
@@ -195,15 +272,15 @@ export function OrderTrackingView({
           </button>
         </form>
 
-        {/* Signed-in customer quick recent orders */}
+        {/* Browser Remembered Recent Orders for Quick 1-Click Tracking */}
         {recentOrders.length > 0 && (
           <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center gap-2 text-xs">
             <span className="text-zinc-500 font-semibold">
               Your Recent Orders:
             </span>
-            {recentOrders.slice(0, 5).map((o) => (
+            {recentOrders.slice(0, 6).map((o) => (
               <button
-                key={o.id}
+                key={o.orderNumber}
                 type="button"
                 onClick={() => {
                   setOrderIdInput(o.orderNumber);
@@ -247,7 +324,7 @@ export function OrderTrackingView({
             </h2>
             <p className="text-zinc-600 leading-relaxed">
               Your Order ID starts with <span className="font-mono font-semibold">AW-</span>{' '}
-              and is shown at UPI confirmation and in your My Orders history.
+              and is shown right on your UPI Order Confirmation screen.
             </p>
           </div>
           <div className="border border-zinc-200 bg-zinc-50 p-5 space-y-2">
@@ -402,36 +479,46 @@ export function OrderTrackingView({
             <div className="border border-zinc-200 bg-white p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
                 <h3 className="font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-red-700" /> Delivery Details
+                  <MapPin className="w-4 h-4 text-red-700" /> Customer &amp;
+                  Delivery Details
                 </h3>
-                {!trackedOrder.isOwnerView && (
-                  <span className="text-[10px] font-mono text-zinc-500">
-                    Privacy Masked
-                  </span>
-                )}
               </div>
               <div className="space-y-1.5 text-zinc-700">
                 <p>
-                  <span className="text-zinc-500">Recipient:</span>{' '}
+                  <span className="text-zinc-500">Customer Name:</span>{' '}
                   <strong className="text-zinc-950">
                     {trackedOrder.recipientName}
                   </strong>
                 </p>
+                {trackedOrder.phone && (
+                  <p>
+                    <span className="text-zinc-500">Mobile Number:</span>{' '}
+                    <strong className="font-mono text-zinc-950">
+                      {trackedOrder.phone}
+                    </strong>
+                  </p>
+                )}
                 <p>
-                  <span className="text-zinc-500">Address:</span>{' '}
-                  {trackedOrder.shippingAddress}
+                  <span className="text-zinc-500">Delivery Address:</span>{' '}
+                  <span className="text-zinc-900 font-medium">
+                    {trackedOrder.shippingAddress}
+                  </span>
                 </p>
                 <p>
                   <span className="text-zinc-500">City / District:</span>{' '}
                   {trackedOrder.shippingCity}
-                  {trackedOrder.shippingDistrict
+                  {trackedOrder.shippingDistrict &&
+                  trackedOrder.shippingDistrict.trim().toLowerCase() !==
+                    trackedOrder.shippingCity.trim().toLowerCase()
                     ? `, ${trackedOrder.shippingDistrict}`
                     : ''}
                 </p>
                 <p>
                   <span className="text-zinc-500">State &amp; PIN:</span>{' '}
                   <strong>{trackedOrder.shippingState}</strong> –{' '}
-                  <span className="font-mono">{trackedOrder.shippingPostalCode}</span>
+                  <span className="font-mono font-semibold text-zinc-950">
+                    {trackedOrder.shippingPostalCode}
+                  </span>
                 </p>
               </div>
             </div>
@@ -440,38 +527,78 @@ export function OrderTrackingView({
               <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
                 <h3 className="font-bold uppercase tracking-wider text-zinc-950 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-red-700" /> Payment &amp;
-                  Shipping Summary
+                  Billing Summary
                 </h3>
                 <span className="font-mono text-[10px] font-bold uppercase text-emerald-700">
                   {trackedOrder.paymentStatus}
                 </span>
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2 tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Payment Method</span>
                   <span className="font-semibold text-zinc-950">
                     {trackedOrder.paymentMethod}
                   </span>
                 </div>
-                {trackedOrder.isOwnerView && trackedOrder.paymentRef && (
+                {trackedOrder.paymentRef && (
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">UPI UTR / Ref</span>
-                    <span className="font-mono font-semibold text-zinc-950">
+                    <span className="text-zinc-500">Payment Reference</span>
+                    <span className="font-mono font-bold text-zinc-950">
                       {trackedOrder.paymentRef}
                     </span>
                   </div>
                 )}
+                {trackedOrder.paymentScreenshotUrl && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-zinc-500">Payment Screenshot</span>
+                    <span className="inline-flex items-center gap-2 text-emerald-700 font-semibold">
+                      <img
+                        src={mediaUrl(trackedOrder.paymentScreenshotUrl)}
+                        alt="Payment proof"
+                        className="w-8 h-8 object-cover border border-emerald-300"
+                      />
+                      Attached ✓
+                    </span>
+                  </div>
+                )}
+                {hasPricingBreakdown && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Items MRP Total</span>
+                    <span>{formatInr(trackedOrder.subtotalCents || 0)}</span>
+                  </div>
+                )}
+                {typeof trackedOrder.discountTotalCents === 'number' &&
+                  trackedOrder.discountTotalCents > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-medium">
+                      <span>Product / Combo Savings</span>
+                      <span>-{formatInr(trackedOrder.discountTotalCents)}</span>
+                    </div>
+                  )}
+                {typeof trackedOrder.couponDiscountInr === 'number' &&
+                  trackedOrder.couponDiscountInr > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-medium">
+                      <span>
+                        Coupon{' '}
+                        {trackedOrder.couponCode
+                          ? `(${trackedOrder.couponCode})`
+                          : ''}
+                      </span>
+                      <span>-{formatInr(trackedOrder.couponDiscountInr)}</span>
+                    </div>
+                  )}
                 <div className="flex justify-between">
                   <span className="text-zinc-500">
                     Delivery Charge ({trackedOrder.shippingState})
                   </span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-semibold">
                     {formatInr(trackedOrder.deliveryChargeInr)}
                   </span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-zinc-100 text-sm font-bold text-zinc-950 tabular-nums">
-                  <span>Order Total</span>
-                  <span>{formatInr(trackedOrder.totalCents)}</span>
+                <div className="flex justify-between pt-2 border-t border-zinc-100 text-sm font-bold text-zinc-950">
+                  <span>Total Paid</span>
+                  <span className="text-red-700">
+                    {formatInr(trackedOrder.totalCents)}
+                  </span>
                 </div>
               </div>
             </div>
@@ -480,7 +607,7 @@ export function OrderTrackingView({
           {/* Items Inside Package */}
           <div className="border border-zinc-200 bg-white p-5 space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-950 pb-2 border-b border-zinc-100">
-              Items in This Package ({trackedOrder.items.length})
+              Items in This Order ({trackedOrder.items.length})
             </h3>
             <div className="divide-y divide-zinc-100">
               {trackedOrder.items.map((item) => (
@@ -500,7 +627,7 @@ export function OrderTrackingView({
                       </p>
                       <p className="text-zinc-500 mt-0.5">
                         Size {item.selectedSize} · {item.selectedColor} · Qty{' '}
-                        {item.quantity}
+                        {item.quantity} · Unit {formatInr(item.unitPriceCents)}
                       </p>
                     </div>
                   </div>

@@ -360,7 +360,7 @@ export function validateUpiTransactionRef(ref: string): {
   normalized: string;
   error?: string;
 } {
-  const cleaned = ref.trim().toUpperCase().replace(/\s+/g, '');
+  const cleaned = ref.trim().toUpperCase().replace(/[\s:-]+/g, '');
   if (!cleaned) {
     return {
       valid: false,
@@ -431,6 +431,92 @@ export function isValidImageUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function validatePaymentScreenshot(value: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (!trimmed) {
+    return {
+      valid: false,
+      normalized: '',
+      error:
+        'Please attach your UPI payment screenshot before confirming your order.',
+    };
+  }
+
+  if (
+    /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]{20,}$/i.test(
+      trimmed
+    )
+  ) {
+    if (trimmed.length > 4_500_000) {
+      return {
+        valid: false,
+        normalized: '',
+        error:
+          'Payment screenshot file is too large. Please upload an image under 3 MB.',
+      };
+    }
+    return { valid: true, normalized: trimmed };
+  }
+
+  if (
+    (trimmed.startsWith('/uploads/') || trimmed.startsWith('/assets/')) &&
+    !trimmed.includes('..') &&
+    !/[<>"'\s]/.test(trimmed)
+  ) {
+    return { valid: true, normalized: trimmed };
+  }
+
+  return {
+    valid: false,
+    normalized: '',
+    error:
+      'Invalid payment screenshot format. Please attach a valid PNG, JPG, or WebP payment screenshot.',
+  };
+}
+
+export function computeUnreadOrderIds<
+  T extends { id: number; channel?: string },
+>(orders: T[], acknowledgedIds: number[]): number[] {
+  const seen = new Set(acknowledgedIds);
+  return orders
+    .filter((o) => (o.channel ? o.channel === 'ONLINE' : true) && !seen.has(o.id))
+    .map((o) => o.id);
+}
+
+const PAYMENT_PROOF_PREFIX = 'AWPROOF::';
+
+export function encodePaymentProofField(
+  paymentRef: string,
+  paymentScreenshotUrl: string
+): string {
+  const cleanRef = (paymentRef || '').trim() || 'SCREENSHOT-ATTACHED';
+  const cleanProof = (paymentScreenshotUrl || '').trim();
+  if (!cleanProof) return cleanRef;
+  return `${PAYMENT_PROOF_PREFIX}${cleanRef}::${cleanProof}`;
+}
+
+export function decodePaymentProofField(rawStoredRef: string): {
+  paymentRef: string;
+  paymentScreenshotUrl: string;
+} {
+  const raw = typeof rawStoredRef === 'string' ? rawStoredRef : '';
+  if (!raw.startsWith(PAYMENT_PROOF_PREFIX)) {
+    return { paymentRef: raw, paymentScreenshotUrl: '' };
+  }
+  const rest = raw.slice(PAYMENT_PROOF_PREFIX.length);
+  const sepIndex = rest.indexOf('::');
+  if (sepIndex < 0) {
+    return { paymentRef: rest || 'SCREENSHOT-ATTACHED', paymentScreenshotUrl: '' };
+  }
+  const paymentRef = rest.slice(0, sepIndex).trim() || 'SCREENSHOT-ATTACHED';
+  const paymentScreenshotUrl = rest.slice(sepIndex + 2).trim();
+  return { paymentRef, paymentScreenshotUrl };
 }
 
 export function validateEmailFormat(email: string): boolean {

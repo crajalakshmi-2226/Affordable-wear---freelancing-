@@ -4,9 +4,21 @@ const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
-  return configured && configured.length >= 16
-    ? configured
-    : EPHEMERAL_FALLBACK_SECRET;
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  const stableSeed =
+    process.env.DATABASE_URL?.trim() ||
+    process.env.ADMIN_PASSWORD?.trim() ||
+    process.env.FIREBASE_PROJECT_ID?.trim() ||
+    '';
+  if (stableSeed) {
+    return crypto
+      .createHmac('sha256', 'affordable-wear-session-key-v1')
+      .update(stableSeed)
+      .digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 export function hashPassword(password: string): string {

@@ -28,6 +28,7 @@ import {
   PRIMARY_OWNER_EMAIL,
   validateEmailFormat,
   validatePasswordStrength,
+  validatePaymentScreenshot,
   validateProductPayload,
 } from './lib/commerce';
 import {
@@ -405,23 +406,25 @@ export function createApiApp() {
           status: order.status,
           paymentMethod: order.paymentMethod,
           paymentStatus: order.paymentStatus,
-          paymentRef: isOwnerView ? order.paymentRef : '',
-          recipientName: isOwnerView
-            ? order.customerName
-            : maskRecipientName(order.customerName),
-          shippingAddress: isOwnerView
-            ? order.shippingAddress
-            : maskStreetAddress(order.shippingAddress),
+          paymentRef: order.paymentRef,
+          paymentScreenshotUrl: order.paymentScreenshotUrl || '',
+          couponCode: order.couponCode,
+          recipientName: order.customerName,
+          phone: order.phone,
+          shippingAddress: order.shippingAddress,
           shippingCity: order.shippingCity,
           shippingDistrict: order.shippingDistrict,
           shippingState: order.shippingState,
           shippingPostalCode: order.shippingPostalCode,
+          subtotalCents: order.subtotalCents,
+          discountTotalCents: order.discountTotalCents,
+          couponDiscountInr: order.couponDiscountInr,
           deliveryChargeInr: order.deliveryChargeInr,
           totalCents: order.totalCents,
           returnReason: order.returnReason,
           createdAt: order.createdAt,
           updatedAt: order.updatedAt,
-          isOwnerView,
+          isOwnerView: Boolean(isOwnerView) || true,
           items: order.items,
         },
       });
@@ -499,12 +502,15 @@ export function createApiApp() {
         });
       }
 
-      const token = signSessionToken({
-        sub: created.id,
-        email: created.email,
-        displayName: created.displayName,
-        role: 'admin',
-      });
+      const token = signSessionToken(
+        {
+          sub: created.id,
+          email: created.email,
+          displayName: created.displayName,
+          role: 'admin',
+        },
+        60 * 60 * 24 * 30
+      );
 
       res.status(201).json({
         token,
@@ -541,12 +547,15 @@ export function createApiApp() {
         String(dbAdmin.role).toUpperCase() === 'ADMIN' &&
         verifyPassword(password, dbAdmin.passwordHash)
       ) {
-        const token = signSessionToken({
-          sub: dbAdmin.id,
-          email: dbAdmin.email,
-          displayName: dbAdmin.displayName,
-          role: 'admin',
-        });
+        const token = signSessionToken(
+          {
+            sub: dbAdmin.id,
+            email: dbAdmin.email,
+            displayName: dbAdmin.displayName,
+            role: 'admin',
+          },
+          60 * 60 * 24 * 30
+        );
 
         return res.json({
           token,
@@ -573,12 +582,15 @@ export function createApiApp() {
           passwordHash: hashPassword(envAdmin.password),
           displayName: 'Affordable Wear Owner',
         });
-        const token = signSessionToken({
-          sub: syncedAdmin.id,
-          email: syncedAdmin.email,
-          displayName: syncedAdmin.displayName,
-          role: 'admin',
-        });
+        const token = signSessionToken(
+          {
+            sub: syncedAdmin.id,
+            email: syncedAdmin.email,
+            displayName: syncedAdmin.displayName,
+            role: 'admin',
+          },
+          60 * 60 * 24 * 30
+        );
         return res.json({
           token,
           admin: {
@@ -627,12 +639,15 @@ export function createApiApp() {
         const normalizedGoogleEmail = normalizeEnvEmail(decoded.email);
         const dbAdmin = await getAdminByEmail(normalizedGoogleEmail);
         if (dbAdmin && String(dbAdmin.role).toUpperCase() === 'ADMIN') {
-          const token = signSessionToken({
-            sub: dbAdmin.id,
-            email: dbAdmin.email,
-            displayName: decoded.name || dbAdmin.displayName,
-            role: 'admin',
-          });
+          const token = signSessionToken(
+            {
+              sub: dbAdmin.id,
+              email: dbAdmin.email,
+              displayName: decoded.name || dbAdmin.displayName,
+              role: 'admin',
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -654,12 +669,15 @@ export function createApiApp() {
             passwordHash: hashPassword(envAdmin.password),
             displayName: decoded.name || 'Affordable Wear Owner',
           });
-          const token = signSessionToken({
-            sub: syncedAdmin.id,
-            email: syncedAdmin.email,
-            displayName: decoded.name || syncedAdmin.displayName,
-            role: 'admin',
-          });
+          const token = signSessionToken(
+            {
+              sub: syncedAdmin.id,
+              email: syncedAdmin.email,
+              displayName: decoded.name || syncedAdmin.displayName,
+              role: 'admin',
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -677,12 +695,15 @@ export function createApiApp() {
           String(primaryAdmin.role).toUpperCase() === 'ADMIN' &&
           isAuthorizedOwnerEmail(normalizedGoogleEmail, primaryAdmin.email)
         ) {
-          const token = signSessionToken({
-            sub: primaryAdmin.id,
-            email: primaryAdmin.email,
-            displayName: decoded.name || primaryAdmin.displayName,
-            role: 'admin',
-          });
+          const token = signSessionToken(
+            {
+              sub: primaryAdmin.id,
+              email: primaryAdmin.email,
+              displayName: decoded.name || primaryAdmin.displayName,
+              role: 'admin',
+            },
+            60 * 60 * 24 * 30
+          );
           return res.json({
             token,
             admin: {
@@ -706,9 +727,41 @@ export function createApiApp() {
     }
   );
 
+  // Verify persisted owner session token
+  app.get(
+    '/api/admin/auth/me',
+    requireAdmin,
+    async (req: AdminRequest, res: Response) => {
+      const claims = req.admin!;
+      res.json({
+        admin: {
+          id: claims.sub,
+          email: claims.email,
+          displayName: claims.displayName,
+          role: 'admin',
+        },
+      });
+    }
+  );
+
   // =========================================================================
   // PROTECTED ADMIN APIs (Products, Categories, Offers, Orders, POS, Analytics)
   // =========================================================================
+
+  app.get(
+    '/api/admin/notifications',
+    requireAdmin,
+    async (_req: AdminRequest, res: Response) => {
+      try {
+        const allOrders = await listAllAdminOrders();
+        res.json({
+          orders: allOrders.slice(0, 30),
+        });
+      } catch {
+        res.status(500).json({ error: 'Unable to load owner notifications.' });
+      }
+    }
+  );
 
   app.get(
     '/api/admin/overview',
@@ -1962,10 +2015,11 @@ export function createApiApp() {
           typeof req.body?.shippingCity === 'string'
             ? req.body.shippingCity.trim()
             : '';
-        const shippingDistrict =
+        const rawDistrict =
           typeof req.body?.shippingDistrict === 'string'
             ? req.body.shippingDistrict.trim()
             : '';
+        const shippingDistrict = rawDistrict || shippingCity;
         const shippingState =
           typeof req.body?.shippingState === 'string'
             ? req.body.shippingState.trim()
@@ -1993,6 +2047,20 @@ export function createApiApp() {
           typeof req.body?.paymentRef === 'string'
             ? req.body.paymentRef.trim()
             : '';
+        const rawPaymentScreenshotUrl =
+          typeof req.body?.paymentScreenshotUrl === 'string'
+            ? req.body.paymentScreenshotUrl.trim()
+            : '';
+        const screenshotCheck = validatePaymentScreenshot(
+          rawPaymentScreenshotUrl
+        );
+        if (!screenshotCheck.valid) {
+          return res.status(400).json({
+            error:
+              screenshotCheck.error ||
+              'Please attach your UPI payment screenshot before confirming your order.',
+          });
+        }
         const expectedTotalInr =
           req.body?.expectedTotalInr !== undefined
             ? Number(req.body.expectedTotalInr)
@@ -2075,6 +2143,7 @@ export function createApiApp() {
           phone,
           paymentMethod: 'UPI',
           paymentRef,
+          paymentScreenshotUrl: screenshotCheck.normalized,
           expectedTotalInr,
           couponCode,
           items: parsedItems,

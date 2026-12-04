@@ -16,6 +16,55 @@ import {
 import type { AdminUser, CustomerUser, SavedAddress } from '../types';
 
 const GOOGLE_REDIRECT_PORTAL_KEY = 'aw_google_redirect_portal';
+const OWNER_SESSION_STORAGE_KEY = 'aw_owner_session_v1';
+
+interface StoredOwnerSession {
+  token: string;
+  admin: AdminUser;
+}
+
+function readStoredOwnerSession(): StoredOwnerSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OWNER_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOwnerSession>;
+    if (
+      parsed &&
+      typeof parsed.token === 'string' &&
+      parsed.token.startsWith('mv_admin_v1.') &&
+      parsed.admin &&
+      typeof parsed.admin.email === 'string' &&
+      parsed.admin.role === 'admin'
+    ) {
+      return { token: parsed.token, admin: parsed.admin };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredOwnerSession(token: string, admin: AdminUser): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      OWNER_SESSION_STORAGE_KEY,
+      JSON.stringify({ token, admin })
+    );
+  } catch {
+    // Ignore storage write failure
+  }
+}
+
+function clearStoredOwnerSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(OWNER_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal failure
+  }
+}
 
 export interface OAuthRedirectError {
   portal: 'customer' | 'admin';
@@ -77,11 +126,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     string | null
   >(null);
 
-  const [admin, setAdmin] = useState<AdminUser | null>(null);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [initialOwnerSession] = useState<StoredOwnerSession | null>(() =>
+    readStoredOwnerSession()
+  );
+  const [admin, setAdmin] = useState<AdminUser | null>(
+    () => initialOwnerSession?.admin ?? null
+  );
+  const [adminToken, setAdminToken] = useState<string | null>(
+    () => initialOwnerSession?.token ?? null
+  );
   const [oauthRedirectPending, setOauthRedirectPending] = useState(false);
   const [oauthRedirectError, setOauthRedirectError] =
     useState<OAuthRedirectError | null>(null);
+
+  const persistAdminSession = useCallback((token: string, nextAdmin: AdminUser) => {
+    setAdminToken(token);
+    setAdmin(nextAdmin);
+    writeStoredOwnerSession(token, nextAdmin);
+  }, []);
+
+  // Silently re-verify persisted owner token on mount without forcing re-login
+  useEffect(() => {
+    const tokenToVerify = initialOwnerSession?.token;
+    if (!tokenToVerify) return;
+    let active = true;
+    fetch(apiUrl('/api/admin/auth/me'), {
+      headers: { Authorization: `Bearer ${tokenToVerify}` },
+    })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 401 || res.status === 403) {
+          clearStoredOwnerSession();
+          setAdminToken(null);
+          setAdmin(null);
+          return;
+        }
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return;
+        const data = await res.json();
+        if (active && data?.admin && data.admin.role === 'admin') {
+          persistAdminSession(tokenToVerify, data.admin);
+        }
+      })
+      .catch(() => {
+        // Keep persisted owner session during transient offline/restart hiccups
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialOwnerSession, persistAdminSession]);
 
   const clearOauthRedirectError = useCallback(() => {
     setOauthRedirectError(null);
@@ -207,8 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (portal === 'admin') {
-        setAdminToken(data.token);
-        setAdmin(data.admin);
+        persistAdminSession(data.token, data.admin);
       } else {
         setCustomerToken(data.token);
         setCustomer(data.customer);
@@ -216,7 +308,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return {};
     },
-    []
+    [persistAdminSession]
   );
 
   useEffect(() => {
@@ -452,14 +544,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { error: data.error || 'Administrator sign in failed.' };
         }
-        setAdminToken(data.token);
-        setAdmin(data.admin);
+        persistAdminSession(data.token, data.admin);
         return {};
       } catch {
         return { error: 'Network error during administrator sign in.' };
       }
     },
-    []
+    [persistAdminSession]
   );
 
   const loginAdminWithGoogle = useCallback(async () => {
@@ -521,17 +612,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { error: data.error || 'Owner setup failed.' };
         }
-        setAdminToken(data.token);
-        setAdmin(data.admin);
+        persistAdminSession(data.token, data.admin);
         return {};
       } catch {
         return { error: 'Network error during owner setup.' };
       }
     },
-    []
+    [persistAdminSession]
   );
 
   const logoutAdmin = useCallback(() => {
+    clearStoredOwnerSession();
     setAdmin(null);
     setAdminToken(null);
     if (auth) {

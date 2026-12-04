@@ -22,12 +22,26 @@ import {
 import {
   calculateStateDeliveryCharge,
   computeDiscountPercent,
+  decodePaymentProofField,
+  encodePaymentProofField,
   OrderStatus,
   PRIMARY_OWNER_EMAIL,
   ProductGender,
   slugifyText,
+  validatePaymentScreenshot,
   validateUpiTransactionRef,
 } from '../lib/commerce';
+
+function hydrateOrderProof<T extends { paymentRef: string }>(
+  order: T
+): T & { paymentScreenshotUrl: string } {
+  const decoded = decodePaymentProofField(order.paymentRef);
+  return {
+    ...order,
+    paymentRef: decoded.paymentRef,
+    paymentScreenshotUrl: decoded.paymentScreenshotUrl,
+  };
+}
 
 const INITIAL_CATEGORIES: Array<{
   name: string;
@@ -2280,6 +2294,7 @@ export async function createCustomerOrder(params: {
   phone: string;
   paymentMethod: 'UPI';
   paymentRef: string;
+  paymentScreenshotUrl: string;
   expectedTotalInr?: number;
   couponCode?: string;
   items: Array<{
@@ -2297,9 +2312,21 @@ export async function createCustomerOrder(params: {
     );
   }
 
-  const utrValidation = validateUpiTransactionRef(params.paymentRef);
-  if (!utrValidation.valid) {
-    throw new Error(`ORDER_VALIDATION:${utrValidation.error}`);
+  const screenshotValidation = validatePaymentScreenshot(
+    params.paymentScreenshotUrl
+  );
+  if (!screenshotValidation.valid) {
+    throw new Error(`ORDER_VALIDATION:${screenshotValidation.error}`);
+  }
+
+  const trimmedRef = params.paymentRef ? params.paymentRef.trim() : '';
+  let resolvedPaymentRef = 'SCREENSHOT-ATTACHED';
+  if (trimmedRef) {
+    const utrValidation = validateUpiTransactionRef(trimmedRef);
+    if (!utrValidation.valid) {
+      throw new Error(`ORDER_VALIDATION:${utrValidation.error}`);
+    }
+    resolvedPaymentRef = utrValidation.normalized;
   }
 
   const activeRates = await listDeliveryRates(true);
@@ -2535,7 +2562,10 @@ export async function createCustomerOrder(params: {
         phone: params.phone,
         paymentMethod: 'UPI',
         paymentStatus: 'Payment Confirmed',
-        paymentRef: utrValidation.normalized,
+        paymentRef: encodePaymentProofField(
+          resolvedPaymentRef,
+          screenshotValidation.normalized
+        ),
         couponCode: appliedCoupon,
         status: 'Order Placed',
         subtotalCents: mrpTotalInr,
@@ -2556,7 +2586,7 @@ export async function createCustomerOrder(params: {
       )
       .returning();
 
-    return { ...createdOrder, items: insertedItems };
+    return hydrateOrderProof({ ...createdOrder, items: insertedItems });
   });
 }
 
@@ -2694,7 +2724,9 @@ export async function getCustomerOrders(customerId: number) {
     arr.push(item);
     map.set(item.orderId, arr);
   }
-  return customerOrders.map((o) => ({ ...o, items: map.get(o.id) ?? [] }));
+  return customerOrders.map((o) =>
+    hydrateOrderProof({ ...o, items: map.get(o.id) ?? [] })
+  );
 }
 
 export async function getCustomerOrderById(
@@ -2711,7 +2743,7 @@ export async function getCustomerOrderById(
     .select()
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId));
-  return { ...rows[0], items };
+  return hydrateOrderProof({ ...rows[0], items });
 }
 
 export async function findOrderForTracking(orderCode: string) {
@@ -2727,7 +2759,7 @@ export async function findOrderForTracking(orderCode: string) {
     .select()
     .from(orderItems)
     .where(eq(orderItems.orderId, rows[0].id));
-  return { ...rows[0], items };
+  return hydrateOrderProof({ ...rows[0], items });
 }
 
 export async function requestCustomerReturnOrExchange(params: {
@@ -2751,7 +2783,7 @@ export async function requestCustomerReturnOrExchange(params: {
     })
     .where(and(eq(orders.id, params.orderId), eq(orders.customerId, params.customerId)))
     .returning();
-  return { ...updated[0], items: order.items };
+  return hydrateOrderProof({ ...updated[0], items: order.items });
 }
 
 export async function listAllAdminOrders() {
@@ -2771,7 +2803,9 @@ export async function listAllAdminOrders() {
     arr.push(item);
     map.set(item.orderId, arr);
   }
-  return allOrders.map((o) => ({ ...o, items: map.get(o.id) ?? [] }));
+  return allOrders.map((o) =>
+    hydrateOrderProof({ ...o, items: map.get(o.id) ?? [] })
+  );
 }
 
 export async function updateOrderStatusByAdmin(
@@ -2791,7 +2825,7 @@ export async function updateOrderStatusByAdmin(
     .select()
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId));
-  return { ...updated[0], items };
+  return hydrateOrderProof({ ...updated[0], items });
 }
 
 export async function getAdminAnalytics() {

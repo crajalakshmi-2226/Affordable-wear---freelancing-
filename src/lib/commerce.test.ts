@@ -75,6 +75,8 @@ test('UPI-only enforcement and UTR validation reject empty/invalid refs and buil
   assert.equal(validateUpiTransactionRef('12345').valid, false);
   assert.equal(validateUpiTransactionRef('412345678901').valid, true);
   assert.equal(validateUpiTransactionRef('412345678901').normalized, '412345678901');
+  assert.equal(validateUpiTransactionRef('4123-4567-8901').valid, true);
+  assert.equal(validateUpiTransactionRef('4123-4567-8901').normalized, '412345678901');
 
   const uri = buildUpiPaymentUri({
     upiId: 'awtenkasi@okicici',
@@ -261,6 +263,61 @@ test('official PhonePe UPI scanner configuration points exclusively to DHANASEKA
   );
   assert.equal(OFFICIAL_UPI_PAYEE_NAME, 'DHANASEKARAN');
 });
+
+import {
+  computeUnreadOrderIds,
+  decodePaymentProofField,
+  encodePaymentProofField,
+  validatePaymentScreenshot,
+} from './commerce';
+
+test('validatePaymentScreenshot enforces valid image data URLs or safe local image paths and blocks invalid payloads', () => {
+  assert.equal(validatePaymentScreenshot('').valid, false);
+  assert.equal(validatePaymentScreenshot('data:image/svg+xml;base64,PHN2Zz4=').valid, false);
+  assert.equal(validatePaymentScreenshot('javascript:alert(1)').valid, false);
+  assert.equal(validatePaymentScreenshot('https://evil.example.com/x.png').valid, false);
+
+  const validPng = validatePaymentScreenshot(
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  );
+  assert.equal(validPng.valid, true);
+  assert.equal(
+    validatePaymentScreenshot('/uploads/payment-proof-123.jpg').valid,
+    true
+  );
+});
+
+test('encodePaymentProofField and decodePaymentProofField preserve payment ref and screenshot without altering legacy refs', () => {
+  const sampleProof =
+    'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ';
+  const encoded = encodePaymentProofField('412345678901', sampleProof);
+  assert.deepEqual(decodePaymentProofField(encoded), {
+    paymentRef: '412345678901',
+    paymentScreenshotUrl: sampleProof,
+  });
+
+  const encodedBlankRef = encodePaymentProofField('', sampleProof);
+  assert.deepEqual(decodePaymentProofField(encodedBlankRef), {
+    paymentRef: 'SCREENSHOT-ATTACHED',
+    paymentScreenshotUrl: sampleProof,
+  });
+
+  assert.deepEqual(decodePaymentProofField('Tenkasi Store POS'), {
+    paymentRef: 'Tenkasi Store POS',
+    paymentScreenshotUrl: '',
+  });
+});
+
+test('computeUnreadOrderIds filters unread online orders against acknowledged IDs', () => {
+  const orders = [
+    { id: 101, channel: 'ONLINE' },
+    { id: 102, channel: 'OFFLINE' },
+    { id: 103, channel: 'ONLINE' },
+  ];
+  assert.deepEqual(computeUnreadOrderIds(orders, [101]), [103]);
+  assert.deepEqual(computeUnreadOrderIds(orders, [101, 103]), []);
+});
+
 
 
 
