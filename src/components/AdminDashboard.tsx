@@ -499,44 +499,102 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const prepareAdminUploadPayload = async (
+    file: File
+  ): Promise<{ mimeType: string; base64Data: string }> => {
+    const rawDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.readAsDataURL(file);
+    });
+
+    const normalizedType = file.type.toLowerCase();
+    const isStandardWebType =
+      normalizedType === 'image/jpeg' ||
+      normalizedType === 'image/jpg' ||
+      normalizedType === 'image/png' ||
+      normalizedType === 'image/webp';
+
+    if (isStandardWebType && file.size <= 1_400_000) {
+      return {
+        mimeType: normalizedType === 'image/jpg' ? 'image/jpeg' : normalizedType,
+        base64Data: rawDataUrl,
+      };
+    }
+
+    return await new Promise<{ mimeType: string; base64Data: string }>(
+      (resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => {
+          const maxDim = 1280;
+          const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * ratio));
+          const height = Math.max(1, Math.round(img.height * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            if (isStandardWebType) {
+              resolve({
+                mimeType:
+                  normalizedType === 'image/jpg' ? 'image/jpeg' : normalizedType,
+                base64Data: rawDataUrl,
+              });
+              return;
+            }
+            reject(new Error('Could not process selected image file.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.85);
+          resolve({ mimeType: 'image/jpeg', base64Data: compressed });
+        };
+        img.onerror = () =>
+          reject(new Error('Please select a valid JPG, PNG, or WebP photo.'));
+        img.src = rawDataUrl;
+      }
+    );
+  };
+
   const handleImageFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     onUploaded?: (url: string) => void
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadingImage(true);
     setError(null);
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64Data = String(reader.result || '');
-        const res = await adminFetch('/api/admin/upload-image', {
-          method: 'POST',
-          body: JSON.stringify({ mimeType: file.type, base64Data }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || 'Image upload failed.');
-        } else if (onUploaded) {
-          onUploaded(data.imageUrl);
-          showToast('Image uploaded.');
-        } else {
-          setPImages((prev) => [
-            ...prev,
-            {
-              url: data.imageUrl,
-              label: newImageLabel || 'Product Detail View',
-            },
-          ]);
-          showToast('Image uploaded and added to gallery.');
-        }
-        setUploadingImage(false);
-      };
-      reader.readAsDataURL(file);
-    } catch {
+      const payload = await prepareAdminUploadPayload(file);
+      const res = await adminFetch('/api/admin/upload-image', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Image upload failed.');
+      } else if (onUploaded) {
+        onUploaded(data.imageUrl);
+        showToast('Combo photo uploaded.');
+      } else {
+        setPImages((prev) => [
+          ...prev,
+          {
+            url: data.imageUrl,
+            label: newImageLabel || 'Product Detail View',
+          },
+        ]);
+        showToast('Image uploaded and added to gallery.');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to read image file.'
+      );
+    } finally {
       setUploadingImage(false);
-      setError('Failed to read image file.');
     }
   };
 
@@ -680,6 +738,10 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
   const handleSaveCombo = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!comboImage.trim()) {
+      setError('Please upload a combo photo or paste an image URL.');
+      return;
+    }
     const url = editingComboId
       ? `/api/admin/combos/${editingComboId}`
       : '/api/admin/combos';
@@ -2153,14 +2215,76 @@ export function AdminDashboard({ navigate }: AdminDashboardProps) {
                       placeholder="Short combo description..."
                       className="w-full p-2.5 text-xs border border-zinc-300"
                     />
-                    <input
-                      type="text"
-                      required
-                      value={comboImage}
-                      onChange={(e) => setComboImage(e.target.value)}
-                      placeholder="Image URL"
-                      className="w-full h-9 px-3 text-xs border border-zinc-300"
-                    />
+                    <div className="p-3 bg-zinc-50 border border-zinc-200 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase text-zinc-700">
+                          Combo Offer Photo *
+                        </span>
+                        {comboImage.trim() && (
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Photo Ready ✓
+                          </span>
+                        )}
+                      </div>
+
+                      {comboImage.trim() && (
+                        <div className="flex items-center gap-3 p-2 bg-white border border-zinc-200">
+                          <img
+                            src={mediaUrl(comboImage)}
+                            alt="Combo offer preview"
+                            className="w-14 h-16 object-cover border border-zinc-200 shrink-0 bg-zinc-100"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[11px] font-semibold text-zinc-900 truncate">
+                              {comboImage.startsWith('data:')
+                                ? 'Uploaded Photo Ready'
+                                : comboImage}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setComboImage('')}
+                              className="mt-1 text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                            >
+                              Remove Photo
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <label
+                        data-testid="combo-upload-photo-btn"
+                        className="w-full h-9 px-3 bg-zinc-950 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {uploadingImage
+                            ? 'Uploading Photo...'
+                            : comboImage.trim()
+                              ? 'Change / Upload Photo'
+                              : 'Upload Combo Photo'}
+                        </span>
+                        <input
+                          id="combo-photo-upload-input"
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) =>
+                            void handleImageFileUpload(e, (uploadedUrl) =>
+                              setComboImage(uploadedUrl)
+                            )
+                          }
+                        />
+                      </label>
+
+                      <input
+                        type="text"
+                        value={comboImage}
+                        onChange={(e) => setComboImage(e.target.value)}
+                        aria-label="Combo Photo URL"
+                        placeholder="Or paste image URL (/assets/... or https://)"
+                        className="w-full h-9 px-3 text-xs border border-zinc-300 bg-white"
+                      />
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[11px] text-zinc-600 mb-1">
